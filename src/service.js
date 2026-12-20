@@ -3,6 +3,7 @@
  */
 import { DiscussionError, ackAutoOpen, addComment, clientState, createDraft, editComment, mutateState, readState, reopenComment, resolveComment, resolveComments, resolveDraft, touchDraft, updateDraft } from './store.js'
 import { resolveWorkspace } from './workspace.js'
+import { readVisualFile, visualBaseDir } from './visual.js'
 
 export class DiscussionService {
   constructor(ctx) {
@@ -104,5 +105,16 @@ export class DiscussionService {
     const { workspace, sessionId } = await this.locate(input)
     await mutateState(workspace.path, state => ackAutoOpen(state, { sessionId, seq }))
     return this.state({ sessionId })
+  }
+
+  /** 读取一份草稿（或聊天共享目录）里的可视化 HTML。 */
+  async readVisual(input, { draftId, path } = {}) {
+    const { workspace, sessionId } = await this.locate(input)
+    if (typeof draftId === 'string' && draftId !== '') {
+      const state = await readState(workspace.path)
+      const draft = resolveDraft(state, draftId, sessionId)
+      return readVisualFile(visualBaseDir(workspace.path, { draftId: draft.id }), path)
+    }
+    return readVisualFile(visualBaseDir(workspace.path), path)
   }
 }

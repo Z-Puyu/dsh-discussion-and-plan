@@ -34,6 +34,9 @@ window.__ModuleLoader__.load({
       edit: ['M4 20h4L19 9l-4-4L4 16v4z', 'M13.5 6.5l4 4'],
       left: ['M15 6l-6 6 6 6'],
       right: ['M9 6l6 6-6 6'],
+      list: ['M4 7h16M4 12h16M4 17h10'],
+      grip: ['M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01'],
+      link: ['M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'],
     }
 
     function Icon({ name, size = 16 }) {
@@ -43,6 +46,182 @@ window.__ModuleLoader__.load({
         strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
         style: { display: 'block', flex: '0 0 auto' },
       }, paths.map((d, i) => h('path', { key: i, d })))
+    }
+
+    /* ----------------------------------------------------------------- drafts */
+
+    const PLAN_SOURCE = 'discussion-draft'
+    const PLAN_PREFIX = 'plan:'
+    const DRAFT_DRAG_MIME = 'application/x-dsh-discussion-draft'
+
+    /** 输入框引用芯片的插入数据：拖拽与 `/plan:` 候选选中共用同一份。 */
+    function draftReference(draft) {
+      return { source: PLAN_SOURCE, ref: draft.id, label: draft.title, appearance: 'file', clipboardText: '/' + PLAN_PREFIX + draft.id }
+    }
+
+    /** 拖拽开始时写入草稿 id 与所在工作区，供输入框投放时校验。 */
+    function beginDraftDrag(event, draft, workspacePath) {
+      const transfer = event?.dataTransfer
+      if (!transfer || !draft) return
+      try {
+        transfer.effectAllowed = 'copy'
+        transfer.setData(DRAFT_DRAG_MIME, JSON.stringify({ id: draft.id, workspace: workspacePath ?? '' }))
+      } catch { /* 浏览器不支持自定义拖拽数据时，拖拽自然无效 */ }
+    }
+
+    /** 读取本插件写出的拖拽数据；不是草稿拖拽时返回 null。 */
+    function readDraftDrag(transfer) {
+      if (!transfer || typeof transfer.getData !== 'function') return null
+      let payload
+      try {
+        payload = JSON.parse(transfer.getData(DRAFT_DRAG_MIME) || 'null')
+      } catch {
+        return null
+      }
+      if (!payload || typeof payload !== 'object' || typeof payload.id !== 'string' || payload.id === '') return null
+      return { id: payload.id, workspace: typeof payload.workspace === 'string' ? payload.workspace : '' }
+    }
+
+    /** 输入 `/plan`（未输入冒号）或 `/plan:` 时都列出草稿候选。 */
+    function isPlanQuery(query) {
+      return typeof query === 'string' && /^plan(:|$)/i.test(query)
+    }
+
+    /** `/plan` 与 `/plan:` 的候选：冒号后的片段同时匹配草稿 id 与标题，不区分大小写，最近更新的在前。 */
+    function planCandidatesFrom(drafts, query) {
+      if (!isPlanQuery(query)) return []
+      const colon = query.indexOf(':')
+      const needle = colon === -1 ? '' : query.slice(colon + 1).trim().toLowerCase()
+      const list = Array.isArray(drafts) ? drafts : []
+      const matched = needle === ''
+        ? list
+        : list.filter(draft => String(draft.id).toLowerCase().includes(needle) || String(draft.title).toLowerCase().includes(needle))
+      return matched.slice().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    }
+
+    function PlanIcon({ size = 14 }) {
+      return h(Icon, { name: 'chat', size })
+    }
+
+    function planCandidate(draft) {
+      const count = openCount(draft)
+      const parts = []
+      if (draft.updatedAt > 0) parts.push(formatRelativeTime(draft.updatedAt))
+      if (count > 0) parts.push(`${count} 条未解决批注`)
+      return { name: draft.id, label: draft.title, description: parts.join(' · '), value: draft.id, section: '讨论草稿', icon: PlanIcon }
+    }
+
+    /** 发送时给模型看的草稿引用文本。 */
+    function draftReferenceText(title, id) {
+      const text = typeof title === 'string' ? title.trim() : ''
+      return text === '' ? `讨论草稿（id：${id}）` : `讨论草稿《${text}》（id：${id}）`
+    }
+
+    /**
+     * 草稿引用整行 `/plan:…` 的识别：完整 id，或与唯一一份草稿的标题完全一致。
+     * 返回 null 表示这一行不是草稿引用形态；{ kind: 'draft' | 'ambiguous' | 'none', … } 表示已认领。
+     */
+    function resolvePlanEnter(drafts, line) {
+      const trimmed = typeof line === 'string' ? line.trim() : ''
+      if (!/^\/plan:/i.test(trimmed)) return null
+      const needle = trimmed.slice('/plan:'.length).trim()
+      if (needle === '') return { kind: 'none', needle: '' }
+      const list = Array.isArray(drafts) ? drafts : []
+      const lower = needle.toLowerCase()
+      const byId = list.find(draft => String(draft.id).toLowerCase() === lower)
+      if (byId) return { kind: 'draft', draft: byId }
+      const byTitle = list.filter(draft => String(draft.title).trim().toLowerCase() === lower)
+      if (byTitle.length === 1) return { kind: 'draft', draft: byTitle[0] }
+      if (byTitle.length > 1) return { kind: 'ambiguous', needle }
+      return { kind: 'none', needle }
+    }
+
+    /* --------------------------------------------------------------- visuals */
+
+    const VISUAL_FENCE = 'visualize'
+
+    /** 围栏内容若是单个合法的相对 .html 路径，返回它；否则 null（按普通代码块显示）。 */
+    function visualPathFromFence(text) {
+      const raw = String(text ?? '').trim()
+      if (raw === '' || /[\r\n]/.test(raw) || raw.length > 240) return null
+      const value = raw.replace(/\\/g, '/')
+      if (value.startsWith('/') || /^[A-Za-z]:/.test(value)) return null
+      const parts = value.split('/')
+      if (parts.length > 8) return null
+      for (const part of parts) {
+        if (part.length > 120 || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part)) return null
+      }
+      const name = parts[parts.length - 1]
+      if (name.length <= 5 || !/\.html$/i.test(name)) return null
+      return value
+    }
+
+    function visualizePathOfBlock(block) {
+      return block?.type === 'code' && String(block.lang).toLowerCase() === VISUAL_FENCE ? visualPathFromFence(block.text) : null
+    }
+
+    const VISUAL_THEME_TOKENS = [
+      '--dsw-alias-bg-base', '--dsw-alias-bg-layer-1', '--dsw-alias-bg-layer-2', '--dsw-alias-bg-layer-3',
+      '--dsw-alias-label-primary', '--dsw-alias-label-secondary', '--dsw-alias-label-tertiary', '--dsw-alias-label-on-color',
+      '--dsw-alias-border-l1', '--dsw-alias-border-l2', '--dsw-alias-border-l3', '--dsw-alias-border-l4',
+      '--dsw-alias-brand-primary', '--dsw-alias-brand-text',
+      '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-primary', '--dsw-alias-state-error-primary', '--dsw-alias-state-business-primary',
+      '--dsw-alias-card-fill', '--dsw-alias-button-primary-fill', '--dsw-alias-button-primary-hover',
+      '--dsw-alias-code-diff-added', '--dsw-alias-code-diff-deleted',
+    ]
+
+    const VISUAL_THEME_ALIASES = [
+      ['--background', '--dsw-alias-bg-base'],
+      ['--foreground', '--dsw-alias-label-primary'],
+      ['--card', '--dsw-alias-bg-layer-1'],
+      ['--card-foreground', '--dsw-alias-label-primary'],
+      ['--border', '--dsw-alias-border-l1'],
+      ['--primary', '--dsw-alias-brand-primary'],
+      ['--muted', '--dsw-alias-bg-layer-2'],
+      ['--muted-foreground', '--dsw-alias-label-secondary'],
+    ]
+
+    const VISUAL_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+
+    /** 从宿主页面读出当前主题的颜色值，生成 iframe 内可用的 :root 变量。 */
+    function readVisualTheme() {
+      if (typeof document === 'undefined' || !document.body || typeof getComputedStyle !== 'function') return ''
+      let computed
+      try { computed = getComputedStyle(document.body) } catch { return '' }
+      const pairs = []
+      for (const name of VISUAL_THEME_TOKENS) {
+        const value = computed.getPropertyValue(name).trim()
+        if (value !== '') pairs.push(`${name}:${value};`)
+      }
+      for (const [alias, source] of VISUAL_THEME_ALIASES) pairs.push(`${alias}:var(${source});`)
+      return `:root{${pairs.join('')}}`
+    }
+
+    /** iframe 内的引导脚本：接收父窗口的主题更新，并把正文内容高度上报给父窗口，供卡片贴合内容。 */
+    const VISUAL_BRIDGE = [
+      '(function(){',
+      'function apply(css){var style=document.getElementById("dsh-visual-theme");if(!style){style=document.createElement("style");style.id="dsh-visual-theme";(document.head||document.documentElement).appendChild(style);}style.textContent=css;}',
+      'window.addEventListener("message",function(event){if(event.source!==window.parent)return;var data=event.data;if(!data||data.type!=="dsh-visual-theme"||typeof data.css!=="string")return;apply(data.css);});',
+      'var lastHeight=-1;',
+      'function reportHeight(){try{var height=Math.ceil(document.body.getBoundingClientRect().height);if(height===lastHeight)return;lastHeight=height;window.parent.postMessage({type:"dsh-visual-height",height:height},"*");}catch(error){}}',
+      'reportHeight();window.addEventListener("load",reportHeight);window.addEventListener("resize",reportHeight);',
+      'if(typeof ResizeObserver==="function"){try{new ResizeObserver(reportHeight).observe(document.body);}catch(error){}}',
+      '})();',
+    ].join('')
+
+    /** 把可视化片段包成完整文档：内容安全策略、主题变量与主题更新桥先于片段生效。 */
+    function buildVisualDocument(html, themeCss) {
+      return [
+        '<!doctype html><html><head><meta charset="utf-8">',
+        '<meta http-equiv="Content-Security-Policy" content="' + VISUAL_CSP + '">',
+        '<meta name="color-scheme" content="light dark">',
+        '<style id="dsh-visual-theme">' + themeCss + '</style>',
+        '<style>html,body{margin:0;padding:0}body{box-sizing:border-box;padding:12px;background:var(--background,var(--dsw-alias-bg-base,transparent));color:var(--foreground,var(--dsw-alias-label-primary,inherit));font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}*,*::before,*::after{box-sizing:border-box}</style>',
+        '</head><body>',
+        String(html ?? ''),
+        '<script>' + VISUAL_BRIDGE + '</' + 'script>',
+        '</body></html>',
+      ].join('')
     }
 
     /* --------------------------------------------------------------- markdown */
@@ -278,6 +457,7 @@ window.__ModuleLoader__.load({
         marks: Array.isArray(options?.marks) ? options.marks : [],
         flashId: options?.flashId ?? null,
         activeIds: options?.activeIds instanceof Set ? options.activeIds : new Set(),
+        visuals: options?.visuals ?? null,
         key: 0,
       }
     }
@@ -296,6 +476,12 @@ window.__ModuleLoader__.load({
           return h('p', { key }, renderInline(parseInline(block.text), ctx))
         }
         if (block.type === 'code') {
+          const visualPath = visualizePathOfBlock(block)
+          if (visualPath !== null) {
+            const visuals = ctx.visuals
+            if (!visuals || typeof visuals.component !== 'function') return null
+            return h(visuals.component, { key, sessionId: visuals.sessionId, draftId: visuals.draftId ?? null, path: visualPath })
+          }
           return h('pre', { key, className: 'dsp-code', 'data-lang': block.lang || undefined }, h('code', null, textWithMarks(block.text, ctx)))
         }
         if (block.type === 'quote') {
@@ -340,7 +526,7 @@ window.__ModuleLoader__.load({
       let out = ''
       for (const block of blocks) {
         if (block.type === 'heading' || block.type === 'paragraph') out += inlinePlain(parseInline(block.text))
-        else if (block.type === 'code') out += block.text
+        else if (block.type === 'code') { if (visualizePathOfBlock(block) === null) out += block.text }
         else if (block.type === 'quote') out += plainFromBlocks(block.blocks)
         else if (block.type === 'list') {
           for (const item of block.items) {
@@ -577,6 +763,59 @@ window.__ModuleLoader__.load({
         throw error
       }
       return payload.value
+    }
+
+    /* ---------------------------------------------------------- draft catalog */
+
+    /** 输入框候选用到的草稿目录：按会话缓存 Host 的状态快照，短时间内重复键入不再请求。 */
+    function createDraftCatalog() {
+      const TTL_MS = 1000
+      const entries = new Map()
+      const titles = new Map()
+
+      function rememberTitles(state) {
+        for (const draft of state?.drafts ?? []) {
+          if (typeof draft.id === 'string' && typeof draft.title === 'string') titles.set(draft.id, draft.title)
+        }
+      }
+
+      function peek(sessionId) {
+        const record = entries.get(sessionId)
+        return record ? record.state : null
+      }
+
+      function load(sessionId, { force = false } = {}) {
+        let record = entries.get(sessionId)
+        if (!record) {
+          record = { state: null, at: 0, pending: null }
+          entries.set(sessionId, record)
+        }
+        if (!force && record.state !== null && Date.now() - record.at < TTL_MS) return Promise.resolve(record.state)
+        if (record.pending !== null) return record.pending
+        const pending = request('state?sessionId=' + encodeURIComponent(sessionId)).then(state => {
+          record.state = state
+          record.at = Date.now()
+          record.pending = null
+          rememberTitles(state)
+          return state
+        }, error => {
+          record.pending = null
+          throw error
+        })
+        record.pending = pending
+        return pending
+      }
+
+      function titleOf(draftId) {
+        return titles.get(draftId)
+      }
+
+      function forget() {
+        entries.clear()
+        titles.clear()
+      }
+
+      return { peek, load, titleOf, forget }
     }
 
     /* -------------------------------------------------------------------- hub */
@@ -832,22 +1071,27 @@ window.__ModuleLoader__.load({
 
 /* 头部 */
 .dsp-head { position:sticky; top:0; z-index:3; display:flex; flex-direction:column; gap:5px; padding:10px 12px 8px 12px; background:var(--dsw-alias-bg-base); border-bottom:1px solid var(--dsw-alias-border-l1); }
-.dsp-head-top { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
-.dsp-switcher { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:6px; margin:0 -4px; padding:4px 6px; border:0; border-radius:8px; background:transparent; color:var(--dsw-alias-label-primary); font:inherit; text-align:left; cursor:pointer; transition:background .12s ease; }
-.dsp-switcher:hover:not(:disabled) { background:var(--dsw-alias-bg-layer-1); }
-.dsp-switcher:disabled { cursor:default; opacity:.82; }
-.dsp-switcher > svg:first-child { color:var(--dsw-alias-label-secondary); }
-.dsp-switcher > svg:last-child { flex:0 0 auto; color:var(--dsw-alias-label-secondary); transition:transform .15s ease, color .12s ease; }
-.dsp-switcher:hover:not(:disabled) > svg:last-child { transform:translateY(1px); color:var(--dsw-alias-brand-primary); }
+.dsp-head-top { display:flex; align-items:center; gap:8px; min-width:0; }
+.dsp-draft-heading { flex:1 1 auto; display:flex; align-items:center; gap:6px; min-width:0; padding:0 2px; border-radius:6px; cursor:grab; }
+.dsp-draft-heading:active { cursor:grabbing; }
+.dsp-draft-heading:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
+.dsp-draft-heading-title { flex:1 1 auto; min-width:0; font-size:15px; font-weight:650; line-height:1.45; letter-spacing:.005em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dsp-draft-heading-grip { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border:1px solid var(--dsw-alias-border-l2); border-radius:6px; background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-secondary); transition:border-color .12s ease, color .12s ease, background .12s ease; }
+.dsp-draft-heading:hover .dsp-draft-heading-grip { border-color:var(--dsw-alias-brand-primary); background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-brand-primary); }
 .dsp-switcher-title { flex:1 1 auto; min-width:0; font-size:14px; font-weight:600; line-height:1.4; letter-spacing:.005em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .dsp-brand { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:7px; padding:4px 2px; color:var(--dsw-alias-label-primary); }
-.dsp-head-actions { flex:0 0 auto; display:flex; align-items:center; gap:2px; }
+.dsp-toolbar { flex:0 0 auto; display:inline-flex; flex-wrap:wrap; align-items:center; gap:2px; max-width:100%; padding:2px; border:1px solid var(--dsw-alias-border-l2); border-radius:10px; background:var(--dsw-alias-bg-layer-1); }
+.dsp-toolbtn { display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 9px; border:0; border-radius:8px; background:transparent; color:var(--dsw-alias-label-primary); font:inherit; font-size:12px; font-weight:550; line-height:1.4; white-space:nowrap; cursor:pointer; transition:background .12s ease, color .12s ease; }
+.dsp-toolbtn > svg { color:var(--dsw-alias-brand-primary); }
+.dsp-toolbtn:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-brand-primary); }
+.dsp-toolbtn:disabled { opacity:.45; cursor:default; }
+.dsp-toolbtn-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--dsw-alias-brand-primary); color:var(--dsw-alias-bg-base); font-size:10px; font-weight:600; line-height:1; font-variant-numeric:tabular-nums; }
 .dsp-iconbtn { position:relative; display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--dsw-alias-label-secondary); cursor:pointer; transition:background .12s ease, color .12s ease; }
-.dsp-iconbtn:hover:not(:disabled) { background:var(--dsw-alias-bg-layer-2); color:var(--dsw-alias-label-primary); }
+.dsp-iconbtn:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); }
 .dsp-iconbtn:disabled { opacity:.4; cursor:default; }
 .dsp-iconbtn-active { color:var(--dsw-alias-brand-primary); }
 .dsp-iconbtn-count { position:absolute; top:0; right:-1px; min-width:14px; height:14px; padding:0 3px; border-radius:7px; background:var(--dsw-alias-brand-primary); color:var(--dsw-alias-bg-base); font-size:9.5px; font-weight:600; line-height:14px; text-align:center; font-variant-numeric:tabular-nums; box-shadow:0 0 0 1.5px var(--dsw-alias-bg-base); }
-.dsp-head-meta { display:flex; align-items:center; gap:6px; min-width:0; padding-left:2px; font-size:11.5px; color:var(--dsw-alias-label-secondary); }
+.dsp-head-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; min-width:0; padding-left:2px; font-size:11.5px; color:var(--dsw-alias-label-secondary); }
 .dsp-workspace { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dsp-id-btn { flex:0 0 auto; min-height:24px; padding:1px 6px; border:0; border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary); font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:10.5px; line-height:1.6; cursor:pointer; opacity:.85; transition:background .12s ease, color .12s ease, opacity .12s ease; }
 .dsp-id-btn:hover { background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); opacity:1; }
@@ -855,8 +1099,9 @@ window.__ModuleLoader__.load({
 .dsp-banner { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:2px; padding:5px 8px 5px 9px; border-radius:8px; background:color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent); font-size:12px; }
 .dsp-banner-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-primary); }
 .dsp-banner-actions { flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; }
-.dsp-back { display:inline-flex; align-items:center; gap:2px; margin-left:-4px; padding:4px 8px 4px 4px; border:0; border-radius:8px; background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:12.5px; cursor:pointer; transition:background .12s ease, color .12s ease; }
-.dsp-back:hover { background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); }
+.dsp-back { flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; padding:4px 10px 4px 7px; border:1px solid var(--dsw-alias-border-l2); border-radius:8px; background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); font:inherit; font-size:12.5px; line-height:1.5; cursor:pointer; transition:background .12s ease, border-color .12s ease, color .12s ease; }
+.dsp-back:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); border-color:var(--dsw-alias-border-l3); color:var(--dsw-alias-brand-primary); }
+.dsp-back:disabled { opacity:.45; cursor:default; }
 .dsp-library-head { flex-direction:row; align-items:center; justify-content:space-between; }
 .dsp-library-title { font-size:13px; font-weight:600; color:var(--dsw-alias-label-primary); }
 
@@ -868,7 +1113,7 @@ window.__ModuleLoader__.load({
 .dsp-search-input::placeholder { color:var(--dsw-alias-label-secondary); opacity:.82; }
 .dsp-search-input:focus { border-color:var(--dsw-alias-brand-primary); box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent); }
 .dsp-search-clear { position:absolute; right:4px; display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; padding:0; border:0; border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary); cursor:pointer; }
-.dsp-search-clear:hover { background:var(--dsw-alias-bg-layer-2); color:var(--dsw-alias-label-primary); }
+.dsp-search-clear:hover { background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); }
 .dsp-filters { display:flex; flex-wrap:wrap; gap:6px; }
 .dsp-chip { display:inline-flex; align-items:center; gap:4px; min-height:24px; padding:3px 9px; border:1px solid var(--dsw-alias-border-l1); border-radius:999px; background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:11.5px; line-height:1.5; cursor:pointer; transition:background .12s ease, color .12s ease, border-color .12s ease; }
 .dsp-chip:hover { border-color:var(--dsw-alias-border-l2); color:var(--dsw-alias-label-primary); }
@@ -876,7 +1121,7 @@ window.__ModuleLoader__.load({
 .dsp-chip-count { opacity:.72; font-variant-numeric:tabular-nums; font-weight:500; }
 .dsp-drafts { display:flex; flex-direction:column; gap:8px; }
 .dsp-draft { position:relative; display:flex; flex-direction:column; gap:5px; width:100%; padding:11px 12px 10px 14px; border:1px solid var(--dsw-alias-border-l1); border-radius:12px; background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); font:inherit; text-align:left; cursor:pointer; transition:background .12s ease, border-color .12s ease, transform .12s ease; }
-.dsp-draft:hover { background:var(--dsw-alias-bg-layer-2); border-color:var(--dsw-alias-border-l2); }
+.dsp-draft:hover { background:var(--dsw-alias-interactive-bg-hover); border-color:var(--dsw-alias-border-l2); }
 .dsp-draft:active { transform:scale(.995); }
 .dsp-draft-current { border-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 50%, var(--dsw-alias-border-l1)); box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary); }
 .dsp-draft-title { font-size:13.5px; font-weight:600; line-height:1.45; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
@@ -901,6 +1146,16 @@ window.__ModuleLoader__.load({
 .dsp-content li.dsp-task { list-style:none; margin-left:-1.1em; }
 .dsp-task-mark { display:inline-block; width:1.25em; color:var(--dsw-alias-label-secondary); }
 .dsp-code { margin:0 0 .9em; padding:10px 12px; border-radius:10px; background:var(--dsw-alias-bg-layer-2); border:1px solid var(--dsw-alias-border-l1); overflow-x:auto; font-family:ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size:12px; line-height:1.55; white-space:pre; tab-size:2; }
+.dsp-visual { margin:0 0 .9em; border:1px solid var(--dsw-alias-border-l1); border-radius:12px; overflow:hidden; background:var(--dsw-alias-bg-layer-1); }
+.dsp-visual-head { display:flex; align-items:center; gap:6px; padding:5px 6px 5px 11px; border-bottom:1px solid var(--dsw-alias-border-l1); color:var(--dsw-alias-label-secondary); font-size:11.5px; }
+.dsp-visual-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:11px; color:var(--dsw-alias-label-primary); }
+.dsp-visual-toggle { flex:0 0 auto; border:0; background:transparent; color:var(--dsw-alias-brand-primary); font:inherit; font-size:11.5px; padding:3px 8px; border-radius:6px; cursor:pointer; }
+.dsp-visual-toggle:hover { background:var(--dsw-alias-interactive-bg-hover); }
+.dsp-visual-toggle:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
+.dsp-visual-frame { display:block; width:100%; border:0; background:var(--dsw-alias-bg-base); }
+.dsp-visual-state { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:12px 12px; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.5; }
+.dsp-visual-error { color:var(--dsw-alias-state-warn-primary); }
+.dsp-visual-error-text { min-width:0; overflow-wrap:anywhere; }
 .dsp-content code.dsp-inline-code { padding:1px 5px; border-radius:5px; background:var(--dsw-alias-bg-layer-2); font-family:ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size:.92em; }
 .dsp-content blockquote { margin:0 0 .85em; padding:2px 0 2px 12px; border-left:3px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-secondary); }
 .dsp-content blockquote > :last-child { margin-bottom:0; }
@@ -942,7 +1197,7 @@ window.__ModuleLoader__.load({
 .dsp-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--dsw-alias-label-secondary); font-size:11px; }
 .dsp-meta-actions { display:inline-flex; align-items:center; gap:1px; }
 .dsp-icon-action { display:inline-flex; align-items:center; gap:3px; min-height:24px; padding:3px 6px; border:0; border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:11.5px; line-height:1.4; cursor:pointer; white-space:nowrap; transition:background .12s ease, color .12s ease; }
-.dsp-icon-action:hover:not(:disabled) { background:var(--dsw-alias-bg-layer-2); color:var(--dsw-alias-label-primary); }
+.dsp-icon-action:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); }
 .dsp-icon-action:disabled { opacity:.5; cursor:default; }
 .dsp-icon-action-accent { color:var(--dsw-alias-brand-primary); font-weight:550; }
 .dsp-icon-action-accent:hover:not(:disabled) { background:color-mix(in srgb, var(--dsw-alias-brand-primary) 11%, transparent); color:var(--dsw-alias-brand-primary); }
@@ -954,7 +1209,7 @@ window.__ModuleLoader__.load({
 
 /* 按钮与输入 */
 .dsp-btn { display:inline-flex; align-items:center; justify-content:center; gap:4px; border:1px solid var(--dsw-alias-border-l2); background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); border-radius:8px; padding:5px 11px; font:inherit; font-size:12px; line-height:1.4; cursor:pointer; white-space:nowrap; transition:background .12s ease, border-color .12s ease, color .12s ease; }
-.dsp-btn:hover:not(:disabled) { background:var(--dsw-alias-bg-layer-2); }
+.dsp-btn:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); }
 .dsp-btn:disabled { opacity:.5; cursor:default; }
 .dsp-btn-primary { color:var(--dsw-alias-bg-base); border-color:var(--dsw-alias-brand-primary); background:var(--dsw-alias-brand-primary); font-weight:550; }
 .dsp-btn-primary:hover:not(:disabled) { background:color-mix(in srgb, var(--dsw-alias-brand-primary) 88%, var(--dsw-alias-bg-base)); border-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 88%, var(--dsw-alias-bg-base)); }
@@ -1023,9 +1278,9 @@ window.__ModuleLoader__.load({
 .dsp-panel-more { align-self:flex-start; border:0; background:none; margin:0; padding:4px 0 4px 24px; color:var(--dsw-alias-label-secondary); font:inherit; font-size:12px; cursor:pointer; border-radius:6px; }
 .dsp-panel-more:hover { color:var(--dsw-alias-label-primary); }
 
-.dsp-switcher:focus-visible, .dsp-iconbtn:focus-visible, .dsp-btn:focus-visible, .dsp-linkbtn:focus-visible, .dsp-id-btn:focus-visible, .dsp-back:focus-visible, .dsp-chip:focus-visible, .dsp-draft:focus-visible, .dsp-search-input:focus-visible, .dsp-search-clear:focus-visible, .dsp-badge:focus-visible, .dsp-icon-action:focus-visible, .dsp-resolved-toggle:focus-visible, .dsp-toast-action:focus-visible, .dsp-panel-body:focus-visible, .dsp-panel-more:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
+.dsp-switcher:focus-visible, .dsp-iconbtn:focus-visible, .dsp-toolbtn:focus-visible, .dsp-btn:focus-visible, .dsp-linkbtn:focus-visible, .dsp-id-btn:focus-visible, .dsp-back:focus-visible, .dsp-chip:focus-visible, .dsp-draft:focus-visible, .dsp-search-input:focus-visible, .dsp-search-clear:focus-visible, .dsp-badge:focus-visible, .dsp-icon-action:focus-visible, .dsp-resolved-toggle:focus-visible, .dsp-toast-action:focus-visible, .dsp-panel-body:focus-visible, .dsp-panel-more:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
 @media (prefers-reduced-motion: reduce) {
-  .dsp-chevron, .dsp-btn, .dsp-iconbtn, .dsp-switcher, .dsp-switcher > svg:last-child, .dsp-draft, .dsp-draft-go, .dsp-mark, .dsp-badge, .dsp-chip, .dsp-id-btn, .dsp-back, .dsp-icon-action, .dsp-search-input, .dsp-linkbtn, .dsp-toast-action { transition:none; }
+  .dsp-chevron, .dsp-btn, .dsp-iconbtn, .dsp-toolbtn, .dsp-switcher, .dsp-switcher > svg:last-child, .dsp-draft, .dsp-draft-go, .dsp-mark, .dsp-badge, .dsp-chip, .dsp-id-btn, .dsp-back, .dsp-icon-action, .dsp-search-input, .dsp-linkbtn, .dsp-toast-action { transition:none; }
   .dsp-mark-new, .dsp-overview, .dsp-toast, .dsp-float-ready { animation:none; }
 }
 `
@@ -1090,7 +1345,7 @@ window.__ModuleLoader__.load({
       const documentLevel = isDocumentComment(comment)
       return h('div', { className: 'dsp-item' + (resolved ? ' dsp-item-resolved' : '') },
         documentLevel
-          ? h('div', { className: 'dsp-item-doc' }, h('span', { className: 'dsp-tag' }, '全文'))
+          ? h('div', { className: 'dsp-item-doc' }, h('span', { className: 'dsp-tag' }, '文档级批注'))
           : h('div', { className: 'dsp-quote' }, comment.quote),
         h('div', { className: 'dsp-comment-body' }, comment.body),
         resolved && typeof comment.note === 'string' && comment.note !== ''
@@ -1117,6 +1372,136 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /* -------------------------------------------------------------- drag-drop */
+
+    function sameWorkspacePath(a, b) {
+      return String(a).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+        === String(b).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    }
+
+    /**
+     * 草稿拖到输入框：文档级跟踪拖拽生命周期，找出可接收的输入框并显示投放层；
+     * 松手后让输入框恢复光标，再用公开的 addReferences 插入引用芯片。
+     */
+    function createDraftDrop(catalog, inputOf) {
+      const composers = new Map()
+      const listeners = new Set()
+      let snapshot = null
+      let installed = false
+      let doc = null
+
+      const emit = () => {
+        for (const listener of Array.from(listeners)) {
+          try { listener() } catch { /* 单个订阅者异常不影响投放 */ }
+        }
+      }
+      const setSnapshot = next => {
+        snapshot = next
+        emit()
+      }
+      const subscribe = listener => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      }
+      const getSnapshot = () => snapshot
+
+      function editable(card) {
+        return card.isConnected && card.querySelector('[data-composer-input][contenteditable="true"]') !== null
+      }
+
+      function start(event) {
+        const payload = readDraftDrag(event.dataTransfer)
+        const targets = []
+        if (payload) {
+          for (const [card, sessionId] of composers) {
+            if (targets.some(target => target.sessionId === sessionId)) continue
+            if (!editable(card)) continue
+            const rect = card.getBoundingClientRect()
+            if (rect.width <= 0 || rect.height <= 0) continue
+            const top = card.ownerDocument?.elementsFromPoint?.(rect.left + rect.width / 2, rect.top + rect.height / 2)
+              ?.find(element => element.closest('[data-drop-zone]') === null)
+            if (top === undefined || !card.contains(top)) continue
+            const input = inputOf(sessionId)
+            if (!input || input.canInsertReferences?.() !== true) continue
+            const cached = catalog.peek(sessionId)
+            if (cached?.workspace?.path && payload.workspace !== '' && !sameWorkspacePath(cached.workspace.path, payload.workspace)) continue
+            targets.push({ sessionId, left: rect.left, top: rect.top, width: rect.width, height: rect.height })
+          }
+        }
+        setSnapshot(targets.length === 0 ? null : { ...payload, targets })
+      }
+      const end = () => { if (snapshot !== null) setSnapshot(null) }
+      const move = event => { if (event.buttons === 0) end() }
+
+      function install() {
+        if (installed || typeof document === 'undefined') return
+        doc = document
+        installed = true
+        doc.addEventListener('dragstart', start)
+        doc.addEventListener('dragend', end)
+        doc.addEventListener('drop', end)
+        doc.addEventListener('mousemove', move)
+      }
+      function uninstall() {
+        if (!installed || doc === null) return
+        installed = false
+        doc.removeEventListener('dragstart', start)
+        doc.removeEventListener('dragend', end)
+        doc.removeEventListener('drop', end)
+        doc.removeEventListener('mousemove', move)
+        doc = null
+      }
+
+      function register(card, sessionId) {
+        composers.set(card, sessionId)
+        install()
+        return () => {
+          composers.delete(card)
+          if (composers.size === 0) {
+            uninstall()
+            end()
+          }
+        }
+      }
+
+      function drop(sessionId) {
+        const current = snapshot
+        setSnapshot(null)
+        if (current === null) return
+        const input = inputOf(sessionId)
+        if (!input) return
+        if (typeof input.focus === 'function') input.focus()
+        if (input.canInsertReferences?.() !== true) {
+          input.notify?.('error', '当前输入框暂时不能插入引用。')
+          return
+        }
+        catalog.load(sessionId, { force: true }).then(state => {
+          const draft = (state?.drafts ?? []).find(item => item.id === current.id)
+          const workspace = state?.workspace?.path ?? ''
+          if (!draft || (current.workspace !== '' && workspace !== '' && !sameWorkspacePath(workspace, current.workspace))) {
+            input.notify?.('error', '只能引用当前工作区的草稿。')
+            return
+          }
+          if (input.canInsertReferences?.() !== true) {
+            input.notify?.('error', '当前输入框暂时不能插入引用。')
+            return
+          }
+          if (!input.addReferences([draftReference(draft)])) input.notify?.('error', '未能插入草稿引用。')
+        }).catch(() => {
+          input.notify?.('error', '未能校验草稿所在的工作区，请稍后重试。')
+        })
+      }
+
+      function dispose() {
+        composers.clear()
+        uninstall()
+        listeners.clear()
+        snapshot = null
+      }
+
+      return { register, drop, subscribe, getSnapshot, dispose }
+    }
+
     /* ---------------------------------------------------------------- plugin */
 
     return {
@@ -1124,6 +1509,9 @@ window.__ModuleLoader__.load({
       __internal: {
         parseBlocks, parseInline, locateQuote, formatTime, formatRelativeTime,
         plainFromBlocks, renderBlocks, placeFloating, filterDrafts, groupAnchors, draftPlainText, openCount,
+        draftReference, draftReferenceText, beginDraftDrag, readDraftDrag,
+        isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
+        visualPathFromFence, visualizePathOfBlock, buildVisualDocument, readVisualTheme, sameWorkspacePath, VISUAL_CSP,
       },
       apply(ctx) {
         const hub = createHub(ctx)
@@ -1131,6 +1519,277 @@ window.__ModuleLoader__.load({
           hub.start()
           return () => hub.dispose()
         }, 'discussion-plan: client hub')
+
+        /* ---------- 输入框：/plan: 引用草稿 ---------- */
+
+        const catalog = createDraftCatalog()
+
+        function sessionInput(sessionId) {
+          const get = name => (typeof ctx.get === 'function' ? ctx.get(name) : undefined)
+          const sessions = get('sessions')
+          const conversation = get('conversation')
+          let actx = null
+          try {
+            if (typeof sessions?.binding === 'function') actx = sessions.binding(sessionId)?.ctx ?? null
+            if (actx === null && typeof sessions?.scope === 'function') actx = sessions.scope(sessionId) ?? null
+          } catch { actx = null }
+          if (actx === null || typeof conversation?.input?.for !== 'function') return null
+          try { return conversation.input.for(actx) ?? null } catch { return null }
+        }
+
+        function notifyComposer(sessionId, level, text) {
+          const input = sessionInput(sessionId)
+          if (input && typeof input.notify === 'function') input.notify(level, text)
+        }
+
+        /** 回车认领后，等输入机回到可编辑状态，再把行首 token 换成芯片。 */
+        function scheduleReferenceInsert(input, reference, span) {
+          let attempts = 0
+          const attempt = () => {
+            attempts += 1
+            const snapshot = input.state?.getSnapshot?.()
+            if (!snapshot) return
+            if (snapshot.draftRev !== span.draftRev) return
+            if (snapshot.phase !== 'plain') {
+              if (attempts < 40) setTimeout(attempt, 25)
+              return
+            }
+            if (typeof input.insertReference === 'function') input.insertReference(reference, span)
+          }
+          setTimeout(attempt, 0)
+        }
+
+        const planSource = {
+          trigger: '/',
+          name: PLAN_SOURCE,
+          order: 40,
+          showGroupTitle: false,
+          async candidates(session, req) {
+            if (!isPlanQuery(req?.query)) return []
+            let state
+            try {
+              state = await catalog.load(session.sessionId)
+            } catch {
+              return []
+            }
+            if (req?.signal?.aborted) return []
+            return planCandidatesFrom(state?.drafts ?? [], req.query).map(planCandidate)
+          },
+          onPick(pick) {
+            const id = pick?.candidate?.value ?? pick?.candidate?.name
+            if (typeof id !== 'string' || id === '') return undefined
+            return { insert: draftReference({ id, title: pick?.candidate?.label ?? id }) }
+          },
+          codec: {
+            clipboardText: ref => '/' + PLAN_PREFIX + ref,
+            async serialize(ref) {
+              return draftReferenceText(catalog.titleOf(ref), ref)
+            },
+          },
+          openReference(_session, reference) {
+            const id = reference?.ref
+            if (typeof id !== 'string' || id === '') return false
+            return hub.openDraftInSidebar(id)
+          },
+          async matchEnter(session, line, signal) {
+            const trimmed = typeof line === 'string' ? line.trim() : ''
+            if (!/^\/plan:/i.test(trimmed)) return undefined
+            let state
+            try {
+              state = await catalog.load(session.sessionId, { force: true })
+            } catch {
+              if (!signal?.aborted) notifyComposer(session.sessionId, 'error', '暂时读不到草稿列表，未发送。')
+              return 'handled'
+            }
+            if (signal?.aborted) return 'handled'
+            const outcome = resolvePlanEnter(state?.drafts ?? [], trimmed)
+            if (outcome === null) return 'handled'
+            if (outcome.kind === 'none') {
+              notifyComposer(session.sessionId, 'error', outcome.needle === '' ? '请在 /plan: 后面写草稿 id 或标题。' : `找不到讨论草稿「${outcome.needle}」。`)
+              return 'handled'
+            }
+            if (outcome.kind === 'ambiguous') {
+              notifyComposer(session.sessionId, 'error', `有多份草稿的标题是「${outcome.needle}」，请从候选列表中选择。`)
+              return 'handled'
+            }
+            const input = sessionInput(session.sessionId)
+            if (input === null) return 'handled'
+            const snapshot = input.state?.getSnapshot?.()
+            if (!snapshot) return 'handled'
+            const raw = typeof snapshot.draft === 'string' ? snapshot.draft : trimmed
+            const start = raw.length - raw.trimStart().length
+            scheduleReferenceInsert(input, draftReference(outcome.draft), { start, end: start + trimmed.length, draftRev: snapshot.draftRev })
+            return 'handled'
+          },
+        }
+
+        ctx.inject(['inputTriggers'], scope => {
+          const triggers = scope.inputTriggers ?? (typeof scope.get === 'function' ? scope.get('inputTriggers') : undefined)
+          if (!triggers || typeof triggers.registerSource !== 'function') return
+          scope.effect(() => triggers.registerSource(planSource), 'discussion-plan: draft trigger source')
+        })
+
+        /* ---------- 拖拽草稿到输入框 ---------- */
+
+        const draftDrop = createDraftDrop(catalog, sessionInput)
+        ctx.effect(() => () => draftDrop.dispose(), 'discussion-plan: draft drop')
+
+        /** 在输入框浮层里放一个隐藏探针，借它找到所在会话的输入框卡片并登记。 */
+        function ComposerDropProbe({ sessionId }) {
+          const probeRef = useRef(null)
+          useEffect(() => {
+            const card = probeRef.current?.closest?.('[data-composer-card]') ?? null
+            return card === null ? undefined : draftDrop.register(card, sessionId)
+          }, [sessionId])
+          return h('span', { ref: probeRef, hidden: true, 'data-dsp-drop-probe': '' })
+        }
+
+        /** 拖动草稿时盖在可接收的输入框上的投放层；松手后由 draftDrop 插入引用。 */
+        function DraftDropOverlay({ drop, useDocumentPortal }) {
+          const Portal = useDocumentPortal()
+          const snap = useSyncExternalStore(drop.subscribe, drop.getSnapshot, drop.getSnapshot)
+          if (snap === null) return null
+          return h(Portal, null, snap.targets.map(target => h('div', {
+            key: target.sessionId,
+            'data-drop-zone': '',
+            style: {
+              position: 'fixed', left: target.left + 'px', top: target.top + 'px', width: target.width + 'px', height: target.height + 'px',
+              zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', boxSizing: 'border-box',
+              pointerEvents: 'auto', borderRadius: '14px', border: '1.5px dashed var(--dsw-alias-brand-primary)',
+              background: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-base))',
+              color: 'var(--dsw-alias-brand-primary)', fontSize: '12.5px', fontWeight: 550, lineHeight: 1.4,
+            },
+            onDragOver: event => {
+              event.preventDefault()
+              event.stopPropagation()
+              if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+            },
+            onDrop: event => {
+              event.preventDefault()
+              event.stopPropagation()
+              drop.drop(target.sessionId)
+            },
+          }, h(Icon, { name: 'chat', size: 16 }), '松手插入草稿引用')))
+        }
+
+        ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+          name: 'conversation.input.overlay', id: 'discussion-plan.drop-probe',
+        }, ComposerDropProbe))
+
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay', id: 'discussion-plan.drop-overlay', inject: () => ({ drop: draftDrop }),
+        }, DraftDropOverlay))
+
+        /* ---------- 内嵌 HTML：讨论区与聊天消息共用的卡片 ---------- */
+
+        function VisualCard({ sessionId, draftId, path }) {
+          const [state, setState] = useState({ status: 'loading', path: '', html: '', error: '' })
+          const [expanded, setExpanded] = useState(false)
+          const [contentHeight, setContentHeight] = useState(null)
+          const [reloadTick, setReloadTick] = useState(0)
+          const frameRef = useRef(null)
+
+          useEffect(() => {
+            let cancelled = false
+            setContentHeight(null)
+            setExpanded(false)
+            setState(current => (current.status === 'ready' && current.path === path ? current : { status: 'loading', path, html: '', error: '' }))
+            let query = 'visual?sessionId=' + encodeURIComponent(sessionId) + '&path=' + encodeURIComponent(path)
+            if (typeof draftId === 'string' && draftId !== '') query += '&draftId=' + encodeURIComponent(draftId)
+            request(query).then(value => {
+              if (cancelled) return
+              setState({ status: 'ready', path, html: typeof value?.html === 'string' ? value.html : '', error: '' })
+            }).catch(error => {
+              if (cancelled) return
+              setState({ status: 'error', path, html: '', error: error instanceof Error ? error.message : String(error) })
+            })
+            return () => { cancelled = true }
+          }, [sessionId, draftId, path, reloadTick])
+
+          const documentHtml = useMemo(() => (state.status === 'ready' ? buildVisualDocument(state.html, readVisualTheme()) : ''), [state.status, state.html])
+
+          const pushTheme = useCallback(() => {
+            const frame = frameRef.current
+            if (!frame || typeof frame.contentWindow?.postMessage !== 'function') return
+            try {
+              frame.contentWindow.postMessage({ type: 'dsh-visual-theme', css: readVisualTheme() }, '*')
+            } catch { /* iframe 尚未就绪时忽略，load 后会再推一次 */ }
+          }, [])
+
+          useEffect(() => {
+            if (documentHtml === '') return undefined
+            pushTheme()
+            let observer = null
+            let media = null
+            const onChange = () => pushTheme()
+            if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {
+              try {
+                observer = new MutationObserver(onChange)
+                if (document.body) observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'class', 'style', 'data-theme'] })
+                observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-ds-dark-theme'] })
+              } catch { observer = null }
+            }
+            if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+              media = window.matchMedia('(prefers-color-scheme: dark)')
+              if (typeof media.addEventListener === 'function') media.addEventListener('change', onChange)
+            }
+            return () => {
+              if (observer) observer.disconnect()
+              if (media && typeof media.removeEventListener === 'function') media.removeEventListener('change', onChange)
+            }
+          }, [documentHtml, pushTheme])
+
+          // iframe 内的引导脚本上报内容高度：高度贴合内容，超过默认上限（360 像素）时才出现“展开”，展开后最多到 min(78vh, 1000px)，仍超出则页面内滚动。
+          useEffect(() => {
+            if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+            const onMessage = event => {
+              const frame = frameRef.current
+              if (!frame || event.source !== frame.contentWindow) return
+              const data = event.data
+              if (!data || data.type !== 'dsh-visual-height' || typeof data.height !== 'number' || !Number.isFinite(data.height)) return
+              const next = Math.max(60, Math.min(20000, Math.ceil(data.height)))
+              setContentHeight(current => (current === next ? current : next))
+            }
+            window.addEventListener('message', onMessage)
+            return () => window.removeEventListener('message', onMessage)
+          }, [])
+
+          const canExpand = contentHeight !== null && contentHeight > 360 + 1
+          const frameHeight = contentHeight ?? 360
+
+          return h('div', { className: 'dsp-visual' },
+            h('div', { className: 'dsp-visual-head' },
+              h('span', { className: 'dsp-visual-name', title: path }, path),
+              canExpand ? h('button', {
+                type: 'button', className: 'dsp-visual-toggle', 'aria-expanded': expanded,
+                onClick: () => setExpanded(value => !value),
+              }, expanded ? '收起' : '展开') : null,
+            ),
+            state.status === 'ready'
+              ? h('iframe', {
+                ref: frameRef, className: 'dsp-visual-frame', title: `可视化：${path}`,
+                sandbox: 'allow-scripts', srcDoc: documentHtml, onLoad: pushTheme,
+                style: { height: frameHeight + 'px', maxHeight: expanded ? 'min(78vh, 1000px)' : '360px' },
+              })
+              : state.status === 'error'
+                ? h('div', { className: 'dsp-visual-state dsp-visual-error', role: 'status' },
+                  h(Icon, { name: 'warning', size: 14 }), h('span', { className: 'dsp-visual-error-text' }, state.error || '可视化加载失败。'),
+                  h('button', { type: 'button', className: 'dsp-linkbtn', onClick: () => setReloadTick(value => value + 1) }, '重试'))
+                : h('div', { className: 'dsp-visual-state', role: 'status' }, '正在载入可视化…'),
+          )
+        }
+
+        /** 聊天消息里的 `visualize` 围栏：流式时保留默认代码块，定稿后内容合法就换成卡片。 */
+        function VisualizeFence({ code, streaming, children, sessionId }) {
+          if (streaming) return children
+          const path = visualPathFromFence(code)
+          if (path === null || typeof sessionId !== 'string' || sessionId === '') return children
+          return h(React.Fragment, null, h(StyleTag), h(VisualCard, { sessionId, path }))
+        }
+
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence', key: VISUAL_FENCE, id: '@local/dsh-discussion-plan/fence/visualize',
+        }, VisualizeFence))
 
         function useHubEntry(sessionId) {
           const subscribe = useCallback(listener => hub.subscribe(listener), [])
@@ -1154,7 +1813,11 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsp-panel-list' },
               shown.map(draft => {
                 const count = openCount(draft)
-                return h('div', { key: draft.id, className: 'dsp-panel-row', 'data-session-panel-row': '' },
+                return h('div', {
+                  key: draft.id, className: 'dsp-panel-row', 'data-session-panel-row': '',
+                  draggable: true, title: '拖到输入框可插入这份草稿的引用',
+                  onDragStart: event => beginDraftDrag(event, draft, state.workspace?.path ?? ''),
+                },
                   h('button', {
                     type: 'button', className: 'dsp-panel-body', 'data-row-part': 'body',
                     title: `打开讨论草稿《${draft.title}》`,
@@ -1286,9 +1949,10 @@ window.__ModuleLoader__.load({
           }
           const marksKey = textMarks.map(m => `${m.id}:${m.start}:${m.end}`).join('|')
           const activeKey = card ? card.ids.join(',') : ''
+          const visualsOption = useMemo(() => ({ sessionId, draftId: draft?.id ?? null, component: VisualCard }), [sessionId, draft?.id])
           const rendered = useMemo(() => renderBlocks(blocks, {
-            marks: textMarks, flashId, activeIds: new Set(activeKey === '' ? [] : activeKey.split(',')),
-          }), [blocks, marksKey, flashId, activeKey])
+            marks: textMarks, flashId, activeIds: new Set(activeKey === '' ? [] : activeKey.split(',')), visuals: visualsOption,
+          }), [blocks, marksKey, flashId, activeKey, visualsOption])
 
           const editingLocked = editor !== null || card?.editId != null
           const originalEditBody = card?.editId && draft ? (draft.comments.find(c => c.id === card.editId)?.body ?? '') : ''
@@ -1913,8 +2577,8 @@ window.__ModuleLoader__.load({
               if (!pos) {
                 setEditorNeedsConvert(true)
                 setEditorError(editor.contentKey !== contentKey
-                  ? '正文刚被更新，引用文字已找不到。可以存为全文批注，或取消后重新选择。'
-                  : '这段文字在正文中出现多次且前后文相同，保存后无法唯一定位。请扩大选区，或存为全文批注。')
+                  ? '正文刚被更新，引用文字已找不到。可以存为文档级批注，或取消后重新选择。'
+                  : '这段文字在正文中出现多次且前后文相同，保存后无法唯一定位。请扩大选区，或存为文档级批注。')
                 return
               }
               if (editor.contentKey !== contentKey || pos.start !== editor.start || pos.end !== editor.end) {
@@ -1948,7 +2612,7 @@ window.__ModuleLoader__.load({
                 if (flashTimerRef.current !== null) clearTimeout(flashTimerRef.current)
                 flashTimerRef.current = setTimeout(() => { flashTimerRef.current = null; setFlashId(null) }, 1300)
               }
-              pushToast(wasText ? '已添加批注' : '已添加全文批注', wasText ? 1800 : 2000)
+              pushToast(wasText ? '已添加批注' : '已添加文档级批注', wasText ? 1800 : 2000)
             } catch (error) {
               if (editorRequestRef.current !== requestId) return
               setEditorError(error instanceof Error ? error.message : String(error))
@@ -2134,31 +2798,65 @@ window.__ModuleLoader__.load({
 
           /* ------------------------------------------------------------ 渲染：头部与正文 */
 
+          /** 把当前草稿的引用芯片插入当前会话输入框的光标处；与 /plan: 和拖拽得到的引用一致。 */
+          function citeDraftInComposer() {
+            if (!draft) return
+            const input = sessionInput(sessionId)
+            if (!input) {
+              pushToast('找不到当前会话的输入框，无法插入引用。', 3600, 'error')
+              return
+            }
+            if (input.canInsertReferences?.() !== true) {
+              pushToast('当前输入框暂时不能插入引用。', 3600, 'error')
+              return
+            }
+            if (typeof input.focus === 'function') input.focus()
+            if (!input.addReferences([draftReference(draft)])) pushToast('未能插入草稿引用。', 3600, 'error')
+          }
+
+          /** 头部信息行里、草稿 id 右侧的批注工具栏：随吸顶头部固定，不随正文滚动。 */
+          function renderToolbar() {
+            if (!draft) return null
+            const locked = editingLocked
+            return h('div', { className: 'dsp-toolbar', role: 'toolbar', 'aria-label': '批注工具' },
+              h('button', {
+                type: 'button', className: 'dsp-toolbtn', disabled: locked,
+                title: locked ? '先保存或取消当前批注' : '添加文档级批注', 'aria-label': '添加文档级批注',
+                onClick: openDocComposer,
+              }, h(Icon, { name: 'plus', size: 14 }), '文档级批注'),
+              h('button', {
+                type: 'button', ref: overviewTriggerRef, className: 'dsp-toolbtn', disabled: locked,
+                title: '查看全部批注', 'aria-haspopup': 'dialog',
+                'aria-label': `查看全部批注，${openComments.length} 条未解决`,
+                onClick: openOverview,
+              }, h(Icon, { name: 'chat', size: 14 }), '批注总览',
+              openComments.length > 0 ? h('span', { className: 'dsp-toolbtn-count' }, String(openComments.length)) : null),
+              h('button', {
+                type: 'button', className: 'dsp-toolbtn', title: '在会话中引用本草稿', 'aria-label': '在会话中引用本草稿',
+                onClick: citeDraftInComposer,
+              }, h(Icon, { name: 'link', size: 14 }), '在会话中引用本草稿'),
+            )
+          }
+
           function renderReaderHeader() {
             const locked = editingLocked
+            const workspacePath = state?.workspace?.path ?? ''
             return h('div', { className: 'dsp-head', ref: headerRef },
               h('div', { className: 'dsp-head-top' },
                 draft && drafts.length > 0
                   ? h('button', {
-                    type: 'button', className: 'dsp-switcher', disabled: locked,
-                    title: locked ? '先保存或取消当前批注，再切换草稿' : `草稿：${draft.title}（点击查看全部草稿）`,
+                    type: 'button', className: 'dsp-back', disabled: locked,
+                    title: locked ? '先保存或取消当前批注，再查看全部草稿' : `查看全部 ${drafts.length} 份草稿`,
                     onClick: openLibrary,
-                  }, h(Icon, { name: 'chat', size: 16 }), h('span', { className: 'dsp-switcher-title', title: draft.title }, draft.title), h(Icon, { name: 'chevron', size: 14 }))
+                  }, h(Icon, { name: 'list', size: 15 }), '全部草稿')
                   : h('div', { className: 'dsp-brand' }, h(Icon, { name: 'chat', size: 18 }), h('span', { className: 'dsp-switcher-title' }, '讨论区')),
-                draft ? h('div', { className: 'dsp-head-actions' },
-                  h('button', {
-                    type: 'button', className: 'dsp-iconbtn', disabled: locked,
-                    title: locked ? '先保存或取消当前批注' : '添加全文批注', 'aria-label': '添加全文批注',
-                    onClick: openDocComposer,
-                  }, h(Icon, { name: 'plus', size: 17 })),
-                  h('button', {
-                    type: 'button', ref: overviewTriggerRef,
-                    className: 'dsp-iconbtn' + (openComments.length > 0 ? ' dsp-iconbtn-active' : ''),
-                    disabled: locked, title: '查看全部批注',
-                    'aria-label': `查看全部批注，${openComments.length} 条未解决`,
-                    onClick: openOverview,
-                  }, h(Icon, { name: 'chat', size: 16 }),
-                  openComments.length > 0 ? h('span', { className: 'dsp-iconbtn-count' }, String(openComments.length)) : null),
+                draft ? h('div', {
+                  className: 'dsp-draft-heading', draggable: !locked,
+                  title: locked ? draft.title : '可拖拽标题到会话输入框中引用本草稿',
+                  onDragStart: event => { if (!locked) beginDraftDrag(event, draft, workspacePath) },
+                },
+                  h('span', { className: 'dsp-draft-heading-grip', 'aria-hidden': true }, h(Icon, { name: 'grip', size: 16 })),
+                  h('span', { className: 'dsp-draft-heading-title' }, draft.title),
                 ) : null,
               ),
               state ? h('div', { className: 'dsp-head-meta' },
@@ -2168,6 +2866,7 @@ window.__ModuleLoader__.load({
                   title: copied === 'fail' ? '复制失败，请稍后重试' : '复制草稿 id',
                   onClick: () => void copyId(),
                 }, copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : draft.id) : null,
+                renderToolbar(),
               ) : null,
               blockedOpen ? h('div', { className: 'dsp-banner' },
                 h('span', { className: 'dsp-banner-text', title: blockedOpen.kind === 'user' ? `打开《${blockedTitle}》会丢弃未保存的批注` : `《${blockedTitle}》有更新` },
@@ -2233,8 +2932,8 @@ window.__ModuleLoader__.load({
 
           function renderLibraryHeader() {
             return h('div', { className: 'dsp-head dsp-library-head', ref: headerRef },
-              h('button', { type: 'button', className: 'dsp-back', onClick: backToReader }, h(Icon, { name: 'left', size: 16 }), '返回'),
-              h('span', { className: 'dsp-library-title' }, `草稿 · ${drafts.length}`)
+              h('button', { type: 'button', className: 'dsp-back', onClick: backToReader }, h(Icon, { name: 'left', size: 16 }), '返回正文'),
+              h('span', { className: 'dsp-library-title' }, `讨论区 · ${drafts.length} 份草稿`)
             )
           }
 
@@ -2284,6 +2983,9 @@ window.__ModuleLoader__.load({
                   return h('button', {
                     key: item.id, type: 'button', className: 'dsp-draft' + (current ? ' dsp-draft-current' : ''),
                     'aria-current': current ? 'true' : undefined,
+                    draggable: true,
+                    title: '点击打开；拖到输入框可插入这份草稿的引用',
+                    onDragStart: event => beginDraftDrag(event, item, state.workspace?.path ?? ''),
                     onClick: () => openFromLibrary(item.id),
                   },
                   h('div', { className: 'dsp-draft-title', title: item.title }, item.title),
@@ -2329,11 +3031,11 @@ window.__ModuleLoader__.load({
             }, h('div', { className: 'dsp-editor-card', 'data-dsp-editor': '' },
               isText
                 ? h('div', { className: 'dsp-quote', title: editor.quote }, editor.quote)
-                : h('div', { className: 'dsp-editor-kind' }, h('span', { className: 'dsp-tag' }, '全文'), h('span', null, '针对整份草稿')),
+                : h('div', { className: 'dsp-editor-kind' }, h('span', { className: 'dsp-tag' }, '文档级批注'), h('span', null, '针对整份草稿')),
               convertHint !== '' ? h('div', { className: 'dsp-editor-error', role: 'alert' },
                 h(Icon, { name: 'warning', size: 12 }),
                 h('span', null, convertHint),
-                h('button', { type: 'button', className: 'dsp-linkbtn', onClick: convertEditorToDocument }, '存为全文批注')) : null,
+                h('button', { type: 'button', className: 'dsp-linkbtn', onClick: convertEditorToDocument }, '存为文档级批注')) : null,
               h('textarea', {
                 className: 'dsp-textarea', autoFocus: true, value: editorBody,
                 placeholder: isText ? '写下你的批注…' : '写下针对整份草稿的批注…', 'aria-label': '批注内容',
@@ -2364,7 +3066,7 @@ window.__ModuleLoader__.load({
             const canSave = !editSaving && editBody.trim() !== '' && !over
             return h(React.Fragment, null,
               isDocumentComment(comment)
-                ? h('div', { className: 'dsp-editor-kind' }, h('span', { className: 'dsp-tag' }, '全文'), h('span', null, '针对整份草稿'))
+                ? h('div', { className: 'dsp-editor-kind' }, h('span', { className: 'dsp-tag' }, '文档级批注'), h('span', null, '针对整份草稿'))
                 : h('div', { className: 'dsp-quote', title: comment.quote }, comment.quote),
               h('textarea', {
                 className: 'dsp-textarea', autoFocus: true, value: editBody,
@@ -2405,7 +3107,7 @@ window.__ModuleLoader__.load({
                 const locatable = documentLevel ? null : locateQuote(plain, comment) !== null
                 return h('div', { key: comment.id, className: 'dsp-card-item' },
                   documentLevel
-                    ? h('div', { className: 'dsp-item-doc' }, h('span', { className: 'dsp-tag' }, '全文'))
+                    ? h('div', { className: 'dsp-item-doc' }, h('span', { className: 'dsp-tag' }, '文档级批注'))
                     : h('div', { className: 'dsp-quote', title: comment.quote }, comment.quote),
                   h('div', { className: 'dsp-comment-body' }, comment.body),
                   !documentLevel && !locatable ? h('div', { className: 'dsp-stale dsp-item-stale' }, h(Icon, { name: 'warning', size: 12 }), '原文已变更') : null,
@@ -2450,7 +3152,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dsp-overview-head' },
                 h('div', { className: 'dsp-overview-title' }, h(Icon, { name: 'chat', size: 16 }), h('span', null, '批注')),
                 h('div', { className: 'dsp-overview-actions' },
-                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary dsp-btn-sm', onClick: openDocComposer }, h(Icon, { name: 'plus', size: 13 }), '全文批注'),
+                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary dsp-btn-sm', onClick: openDocComposer }, h(Icon, { name: 'plus', size: 13 }), '文档级批注'),
                   h('button', {
                     type: 'button', className: 'dsp-iconbtn', autoFocus: true, title: '关闭', 'aria-label': '关闭批注总览',
                     onClick: () => { setOverviewOpen(false); if (overviewTriggerRef.current) overviewTriggerRef.current.focus() },
@@ -2462,11 +3164,11 @@ window.__ModuleLoader__.load({
                 openComments.length === 0 && resolvedComments.length === 0 ? h('div', { className: 'dsp-state' },
                   h('span', { className: 'dsp-empty-icon' }, h(Icon, { name: 'chat', size: 20 })),
                   h('div', { className: 'dsp-empty-title' }, '还没有批注'),
-                  h('div', null, '选中正文里的一段文字写批注，或点击右上角＋针对全文写批注。'),
+                  h('div', null, '选中正文里的一段文字写批注，或点击草稿 id 右侧工具栏里的“文档级批注”写一条针对整份草稿的批注。'),
                 ) : null,
                 located.map(entry => item(entry.comment, true)),
                 docOpen.length > 0 ? h(React.Fragment, null,
-                  h('div', { className: 'dsp-group-title' }, '全文批注'),
+                  h('div', { className: 'dsp-group-title' }, '文档级批注'),
                   docOpen.map(comment => item(comment, false))) : null,
                 staleOpen.length > 0 ? h(React.Fragment, null,
                   h('div', { className: 'dsp-group-title dsp-group-title-warn' }, h(Icon, { name: 'warning', size: 12 }), '未定位原文'),

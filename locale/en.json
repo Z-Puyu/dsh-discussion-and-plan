@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Discussion area",
-    "description": "Workspace-scoped discussion drafts with text and whole-draft annotations to read, annotate, edit, and resolve in the right sidebar, listed per session in the session panel.",
+    "description": "Workspace-scoped discussion drafts with text and document-level annotations to read, annotate, edit, and resolve in the right sidebar, listed per session in the session panel.",
     "detail": "docs/DETAIL.md"
   }
 }

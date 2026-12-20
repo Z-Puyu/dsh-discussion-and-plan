@@ -78,10 +78,12 @@ function statusOf(error) {
     case 'DRAFT_NOT_FOUND':
     case 'NO_DRAFTS':
     case 'COMMENT_NOT_FOUND':
+    case 'VISUAL_NOT_FOUND':
       return 404
     case 'COMMENT_RESOLVED':
       return 409
     case 'STORE_TOO_LARGE':
+    case 'VISUAL_TOO_LARGE':
       return 413
     default:
       return 500
@@ -108,6 +110,19 @@ export function registerHttp(webServer, service) {
             return
           }
           send(res, 200, { ok: true, value: await service.state({ sessionId }) })
+          return
+        }
+
+        if (req.method === 'GET' && route === '/visual') {
+          const sessionId = url.searchParams.get('sessionId') ?? ''
+          if (sessionId === '') {
+            send(res, 400, { ok: false, error: { code: 'INVALID_INPUT', message: '缺少 sessionId。' } })
+            return
+          }
+          const draftId = url.searchParams.get('draftId') ?? ''
+          const path = url.searchParams.get('path') ?? ''
+          const value = await service.readVisual({ sessionId }, { ...(draftId === '' ? {} : { draftId }), path })
+          send(res, 200, { ok: true, value })
           return
         }
 

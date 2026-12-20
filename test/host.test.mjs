@@ -325,7 +325,7 @@ test('服务：同工作区不同会话共享草稿，不同工作区隔离；�
 
     const docComment = await service.addComment({ sessionId: S1 }, { draftId: afterUpdate.drafts[0].id, anchor: 'document', body: '整体范围需要再收窄' })
     const listed = await tools[3].execute({ ref: 'A 的讨论' }, { agent: { session: { id: S1 } } })
-    assert.match(listed, /\[c-[0-9a-f]{8}\] 针对全文的批注：整体范围需要再收窄/)
+    assert.match(listed, /\[c-[0-9a-f]{8}\] 文档级批注：整体范围需要再收窄/)
     assert.ok(docComment.comment.id)
 
     const other = await service.state({ sessionId: 'session-3' })

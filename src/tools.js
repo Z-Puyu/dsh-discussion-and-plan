@@ -35,7 +35,7 @@ function defineTool(name, description, properties, run) {
   }
 }
 
-const REF_DESCRIPTION = '草稿 id 或标题。省略时使用本会话最近涉及的草稿；没有则使用工作区唯一的草稿，仍有多个时必须指明。'
+const REF_DESCRIPTION = '草稿 id 或标题。省略时使用本会话最近涉及的草稿；没有则使用工作区唯一的草稿，仍有多个时必须指明。用户消息里的「讨论草稿《标题》（id：d-xxxx）」是草稿引用，把其中的 id 作为 ref。'
 
 function when(ms) {
   return typeof ms === 'number' && ms > 0 ? new Date(ms).toISOString() : '未知'
@@ -94,7 +94,7 @@ export function buildTools(service) {
     ),
     defineTool(
       'discussion_list_comments',
-      '列出一份讨论草稿中尚未解决的批注（id、选中的原文、批注内容）。每轮讨论开始应先读取草稿正文，再用本工具查看未解决批注；已解决的批注不会返回。批注可能引用一段原文，也可能针对全文（anchor 为 document），后者请当作对整份草稿的意见处理。',
+      '列出一份讨论草稿中尚未解决的批注（id、选中的原文、批注内容）。每轮讨论开始应先读取草稿正文，再用本工具查看未解决批注；已解决的批注不会返回。批注可能引用一段原文，也可能是文档级批注（anchor 为 document），后者请当作对整份草稿的意见处理。',
       {
         ref: { type: 'string', description: REF_DESCRIPTION },
       },
@@ -103,7 +103,7 @@ export function buildTools(service) {
         if (comments.length === 0) return `草稿《${draft.title}》（id: ${draft.id}）目前没有未解决的批注。`
         const lines = [
           `草稿《${draft.title}》（id: ${draft.id}）有 ${comments.length} 条未解决批注：`,
-          ...comments.map((c, i) => `${i + 1}. [${c.id}] ${c.anchor === 'document' ? '针对全文的批注' : `针对「${c.quote}」的批注`}：${c.body}`),
+          ...comments.map((c, i) => `${i + 1}. [${c.id}] ${c.anchor === 'document' ? '文档级批注' : `针对「${c.quote}」的批注`}：${c.body}`),
           '逐条处理并更新草稿后，把已经处理的批注用 discussion_resolve_comments 标记为已解决并附简短说明；未处理或仍有分歧的保持未解决。',
         ]
         return lines.join('\n')

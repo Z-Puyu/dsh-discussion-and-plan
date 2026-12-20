@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-discussion-plan",
-  "version": "0.2.0",
+  "version": "0.4.5",
   "private": true,
   "type": "module",
-  "description": "按工作区共享的讨论草稿、文字与全文批注、右侧讨论区与会话面板入口。",
+  "description": "按工作区共享的讨论草稿、文字与文档级批注、右侧讨论区与会话面板入口。",
   "license": "MIT",
   "icon": "icon.svg",
   "exports": {

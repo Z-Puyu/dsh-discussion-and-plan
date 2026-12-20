@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
 import { registerHttp } from '../src/http.js'
 import { DiscussionService } from '../src/service.js'
+import { MAX_VISUAL_BYTES, visualRelativePath } from '../src/visual.js'
 
 function fakeCtx(workspaces) {
   return {
@@ -169,6 +170,78 @@ test('HTTP 路由：状态、批注、touch、同源校验与错误返回', asyn
     await service.resolveComments({ sessionId: 's1' }, { ref: draft.id, commentIds: [commentId], note: '已补充' })
     result = await call({ method: 'GET', url: '/discussion/state?sessionId=s1' })
     assert.equal(result.body.value.drafts[0].comments.find(c => c.id === commentId).resolvedAt > 0, true)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('visualRelativePath：只接受安全的相对 .html 路径', () => {
+  assert.equal(visualRelativePath('charts/flow.html'), 'charts/flow.html')
+  assert.equal(visualRelativePath('charts\\flow.html'), 'charts/flow.html')
+  assert.equal(visualRelativePath('  a.html '), 'a.html')
+  for (const bad of ['', '/a.html', 'C:\\a.html', '../a.html', 'a/../b.html', 'a/b.js', 'a//b.html', '.hidden.html', 'a/ .html', 'a b.html', 'a/.htm', null, 42]) {
+    assert.equal(visualRelativePath(bad), null, String(bad))
+  }
+})
+
+test('视觉文件接口：按草稿或共享目录读取，越界、非 html 与超大文件被拒绝', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsp-visual-'))
+  try {
+    const ws = join(root, 'ws')
+    await mkdir(ws)
+    const workspaces = [{ id: 'w', path: ws, title: '测试工作区', sessionIds: ['s1'] }]
+    const service = new DiscussionService(fakeCtx(workspaces))
+    let route = null
+    registerHttp({ register(value) { route = value; return () => {} } }, service)
+    const draft = await service.create({ sessionId: 's1' }, { title: '可视化测试', content: '正文' })
+    const draftDir = join(ws, '.dsh', 'discussion', 'visuals', 'drafts', draft.id)
+    await mkdir(join(draftDir, 'charts'), { recursive: true })
+    await writeFile(join(draftDir, 'charts', 'flow.html'), '<div id="flow">流程图</div>', 'utf8')
+    const sharedDir = join(ws, '.dsh', 'discussion', 'visuals', 'shared')
+    await mkdir(sharedDir, { recursive: true })
+    await writeFile(join(sharedDir, 'chart.html'), '<p>共享</p>', 'utf8')
+    await writeFile(join(draftDir, 'secret.txt'), 'not html', 'utf8')
+    await writeFile(join(draftDir, 'big.html'), 'x'.repeat(MAX_VISUAL_BYTES + 10), 'utf8')
+
+    async function call(options) {
+      const res = makeRes()
+      await route.handler(makeReq(options), res)
+      return { status: res.status, body: JSON.parse(res.payload) }
+    }
+
+    let result = await call({ method: 'GET', url: `/discussion/visual?sessionId=s1&draftId=${draft.id}&path=${encodeURIComponent('charts/flow.html')}` })
+    assert.equal(result.status, 200)
+    assert.equal(result.body.value.html, '<div id="flow">流程图</div>')
+    assert.equal(result.body.value.path, 'charts/flow.html')
+
+    result = await call({ method: 'GET', url: '/discussion/visual?sessionId=s1&path=chart.html' })
+    assert.equal(result.status, 200)
+    assert.equal(result.body.value.html, '<p>共享</p>')
+
+    result = await call({ method: 'GET', url: `/discussion/visual?sessionId=s1&draftId=${draft.id}&path=missing.html` })
+    assert.equal(result.status, 404)
+    assert.equal(result.body.error.code, 'VISUAL_NOT_FOUND')
+
+    result = await call({ method: 'GET', url: `/discussion/visual?sessionId=s1&draftId=${draft.id}&path=${encodeURIComponent('../shared/chart.html')}` })
+    assert.equal(result.status, 400)
+    assert.equal(result.body.error.code, 'INVALID_INPUT')
+
+    result = await call({ method: 'GET', url: `/discussion/visual?sessionId=s1&draftId=${draft.id}&path=secret.txt` })
+    assert.equal(result.status, 400)
+
+    result = await call({ method: 'GET', url: `/discussion/visual?sessionId=s1&draftId=${draft.id}&path=big.html` })
+    assert.equal(result.status, 413)
+    assert.equal(result.body.error.code, 'VISUAL_TOO_LARGE')
+
+    result = await call({ method: 'GET', url: '/discussion/visual?sessionId=s1&draftId=d-missing&path=chart.html' })
+    assert.equal(result.status, 404)
+    assert.equal(result.body.error.code, 'DRAFT_NOT_FOUND')
+
+    result = await call({ method: 'GET', url: '/discussion/visual?path=chart.html' })
+    assert.equal(result.status, 400)
+
+    result = await call({ method: 'GET', url: '/discussion/visual?sessionId=s1&path=chart.html', headers: { origin: 'https://evil.example' } })
+    assert.equal(result.status, 403)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

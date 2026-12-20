@@ -28,6 +28,9 @@ plugin = capturedDef.factory(name => {
 const {
   parseBlocks, parseInline, locateQuote, formatRelativeTime, plainFromBlocks, renderBlocks,
   placeFloating, filterDrafts, groupAnchors, openCount,
+  draftReference, draftReferenceText, beginDraftDrag, readDraftDrag,
+  isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
+  visualPathFromFence, visualizePathOfBlock, buildVisualDocument, sameWorkspacePath, VISUAL_CSP,
 } = plugin.__internal
 
 test('客户端模块 id 与包名一致，且不引用 better-sidebar', () => {
@@ -318,4 +321,300 @@ test('groupAnchors：相近角标合并为一个并保留全部批注 id', () =>
   assert.deepEqual(groups[0].ids, ['c-1', 'c-2'])
   assert.deepEqual(groups.find(g => g.ids.includes('c-3')).ids, ['c-3'])
   assert.deepEqual(groups.find(g => g.ids.includes('c-4')).ids, ['c-4'])
+})
+
+test('draftReference / draftReferenceText：引用芯片与给模型看的文本', () => {
+  assert.deepEqual(draftReference({ id: 'd-abc', title: '方案 A' }), {
+    source: 'discussion-draft', ref: 'd-abc', label: '方案 A', appearance: 'file', clipboardText: '/plan:d-abc',
+  })
+  assert.equal(draftReferenceText('方案 A', 'd-abc'), '讨论草稿《方案 A》（id：d-abc）')
+  assert.equal(draftReferenceText('  ', 'd-abc'), '讨论草稿（id：d-abc）')
+})
+
+test('拖拽数据：只读本插件写出的草稿拖拽，工作区路径按不区分大小写比较', () => {
+  const store = new Map()
+  const transfer = {
+    effectAllowed: 'none',
+    setData(type, value) { store.set(type, value) },
+    getData(type) { return store.get(type) ?? '' },
+  }
+  beginDraftDrag({ dataTransfer: transfer }, { id: 'd-abc', title: '方案' }, 'D:\\ws')
+  assert.equal(transfer.effectAllowed, 'copy')
+  assert.deepEqual(readDraftDrag(transfer), { id: 'd-abc', workspace: 'D:\\ws' })
+  assert.equal(readDraftDrag({ getData: () => 'not json' }), null)
+  assert.equal(readDraftDrag({ getData: () => JSON.stringify({ id: '' }) }), null)
+  assert.equal(readDraftDrag(null), null)
+  assert.equal(sameWorkspacePath('D:\\WS\\', 'd:/ws'), true)
+  assert.equal(sameWorkspacePath('D:\\ws', 'D:\\other'), false)
+})
+
+test('/plan: 候选：只在 plan: 前缀下列出草稿，片段同时匹配 id 与标题', () => {
+  const drafts = [
+    { id: 'd-aaa111', title: '界面改版', updatedAt: 30, comments: [] },
+    { id: 'd-bbb222', title: '架构方案', updatedAt: 10, comments: [{ id: 'c-1', resolvedAt: null }] },
+    { id: 'd-ccc333', title: 'Plan 讨论', updatedAt: 20, comments: [] },
+  ]
+  assert.equal(isPlanQuery('plan:架构'), true)
+  assert.equal(isPlanQuery('plan'), true)
+  assert.equal(isPlanQuery('PLAN'), true)
+  assert.equal(isPlanQuery('plan '), false)
+  assert.equal(isPlanQuery('planx'), false)
+  assert.equal(isPlanQuery('skills'), false)
+  assert.deepEqual(planCandidatesFrom(drafts, 'foo'), [])
+  assert.deepEqual(planCandidatesFrom(drafts, 'plan').map(d => d.id), ['d-aaa111', 'd-ccc333', 'd-bbb222'])
+  assert.deepEqual(planCandidatesFrom(drafts, 'PLAN').map(d => d.id), ['d-aaa111', 'd-ccc333', 'd-bbb222'])
+  assert.deepEqual(planCandidatesFrom(drafts, 'planx'), [])
+  assert.deepEqual(planCandidatesFrom(drafts, 'plan:').map(d => d.id), ['d-aaa111', 'd-ccc333', 'd-bbb222'])
+  assert.deepEqual(planCandidatesFrom(drafts, 'plan:0x'), [])
+  assert.deepEqual(planCandidatesFrom(drafts, 'plan:aaa').map(d => d.id), ['d-aaa111'])
+  assert.deepEqual(planCandidatesFrom(drafts, 'plan:架构').map(d => d.id), ['d-bbb222'])
+  assert.deepEqual(planCandidatesFrom(drafts, 'plan:PLAN').map(d => d.id), ['d-ccc333'])
+  const candidate = planCandidate(drafts[1])
+  assert.equal(candidate.name, 'd-bbb222')
+  assert.equal(candidate.label, '架构方案')
+  assert.equal(candidate.value, 'd-bbb222')
+  assert.equal(candidate.section, '讨论草稿')
+  assert.match(candidate.description, /未解决批注/)
+  assert.equal(typeof candidate.icon, 'function')
+})
+
+test('resolvePlanEnter：完整 id、唯一标题、重名与找不到', () => {
+  const drafts = [
+    { id: 'd-aaa', title: '方案 A' },
+    { id: 'd-bbb', title: '方案 B' },
+    { id: 'd-dup1', title: '同名' },
+    { id: 'd-dup2', title: '同名' },
+  ]
+  assert.equal(resolvePlanEnter(drafts, '普通消息'), null)
+  assert.equal(resolvePlanEnter(drafts, '/plan'), null)
+  assert.deepEqual(resolvePlanEnter(drafts, '/plan:'), { kind: 'none', needle: '' })
+  assert.equal(resolvePlanEnter(drafts, '/plan:D-AAA').draft.id, 'd-aaa')
+  assert.equal(resolvePlanEnter(drafts, '/plan: 方案 B ').draft.id, 'd-bbb')
+  assert.deepEqual(resolvePlanEnter(drafts, '/plan:同名'), { kind: 'ambiguous', needle: '同名' })
+  assert.equal(resolvePlanEnter(drafts, '/plan:方案').kind, 'none')
+  assert.equal(resolvePlanEnter(drafts, '看 /plan:d-aaa'), null)
+  assert.equal(resolvePlanEnter(drafts, '/plan:d-aaa 再说').kind, 'none')
+})
+
+test('visualPathFromFence：只接受单个相对的 .html 路径', () => {
+  assert.equal(visualPathFromFence('charts/flow.html'), 'charts/flow.html')
+  assert.equal(visualPathFromFence('  flow-v2.html\n'), 'flow-v2.html')
+  assert.equal(visualPathFromFence('charts\\flow.html'), 'charts/flow.html')
+  assert.equal(visualPathFromFence('a.html'), 'a.html')
+  for (const bad of ['', 'chart.html\nextra', '/abs/flow.html', 'C:\\flow.html', '../flow.html', 'a/../flow.html', 'flow.js', 'flow', 'a b.html', '.hidden.html', 'a.htm']) {
+    assert.equal(visualPathFromFence(bad), null, bad)
+  }
+})
+
+function componentNodesOf(node, type, out = []) {
+  if (node === null || node === undefined || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const item of node) componentNodesOf(item, type, out)
+    return out
+  }
+  if (node.type === type) out.push(node)
+  if (node.children) componentNodesOf(node.children, type, out)
+  return out
+}
+
+test('visualize 围栏：合法路径不计入批注纯文本，渲染成卡片；其他围栏照旧', () => {
+  const md = '前文\n\n```visualize\ncharts/flow.html\n```\n\n后文'
+  const blocks = parseBlocks(md)
+  assert.equal(visualizePathOfBlock(blocks[1]), 'charts/flow.html')
+  assert.equal(plainFromBlocks(blocks), '前文后文')
+  const Card = function VisualCard() {}
+  const tree = renderBlocks(blocks, { visuals: { sessionId: 's1', draftId: 'd-1', component: Card } })
+  const nodes = componentNodesOf(tree, Card)
+  assert.equal(nodes.length, 1)
+  assert.equal(nodes[0].props.path, 'charts/flow.html')
+  assert.equal(nodes[0].props.sessionId, 's1')
+  assert.equal(nodes[0].props.draftId, 'd-1')
+  assert.equal(textOf(tree), '前文后文')
+  const plainBlocks = parseBlocks('```visualize\nflow.html\nextra\n```')
+  assert.equal(visualizePathOfBlock(plainBlocks[0]), null)
+  assert.equal(plainFromBlocks(plainBlocks), 'flow.html\nextra')
+  assert.equal(textOf(renderBlocks(plainBlocks)), 'flow.html\nextra')
+  assert.equal(textOf(renderBlocks(blocks)), '前文后文')
+})
+
+test('buildVisualDocument：沙箱文档带 CSP、主题变量、桥脚本与原始片段', () => {
+  const doc = buildVisualDocument('<div id="demo">你好</div><script>x()</script>', ':root{--background:#fff;}')
+  assert.match(doc, /^<!doctype html>/)
+  assert.match(doc, /Content-Security-Policy/)
+  assert.ok(doc.includes(VISUAL_CSP))
+  assert.match(doc, /--background:#fff;/)
+  assert.ok(doc.includes('<div id="demo">你好</div><script>x()</script>'))
+  assert.ok(doc.includes('dsh-visual-theme'))
+  // 引导脚本把正文高度上报给父窗口，供卡片贴合内容、决定是否显示“展开”。
+  assert.ok(doc.includes('dsh-visual-height'))
+  assert.ok(doc.includes('ResizeObserver'))
+  assert.ok(doc.includes('getBoundingClientRect().height'))
+  assert.doesNotMatch(doc, /allow-same-origin/)
+  const cardSource = source.slice(source.indexOf('function VisualCard'), source.indexOf('function VisualizeFence'))
+  assert.match(cardSource, /sandbox: 'allow-scripts'/)
+  assert.doesNotMatch(cardSource, /allow-same-origin/)
+  // 卡片按内容高度自适应；内容超过 360 像素才出现“展开”，展开后不再只拉高留下空白。
+  assert.match(cardSource, /contentHeight > 360 \+ 1/)
+  assert.match(cardSource, /event\.source !== frame\.contentWindow/)
+  assert.match(cardSource, /maxHeight: expanded \? 'min\(78vh, 1000px\)' : '360px'/)
+  assert.equal(source.includes('dsp-visual-expanded'), false)
+})
+
+test('/plan: 来源：注册为 / 触发来源，候选、选中、序列化与直接回车兜底', async t => {
+  const services = {}
+  const pending = []
+  const registered = []
+  const disposers = []
+  const mounted = { getSnapshot: () => undefined, subscribe: () => () => {} }
+  const scopeOf = get => ({
+    get,
+    effect(fn) {
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
+      return dispose
+    },
+    slots: {
+      inject(_name, callback) { return callback() },
+      register() { return () => {} },
+    },
+  })
+  const ctx = scopeOf(name => services[name])
+  ctx.inject = (deps, callback) => { pending.push({ deps, callback }) }
+  const provide = (name, value) => {
+    services[name] = value
+    for (let index = pending.length - 1; index >= 0; index--) {
+      const item = pending[index]
+      if (!item.deps.every(dep => services[dep] !== undefined)) continue
+      pending.splice(index, 1)
+      item.callback(scopeOf(dep => services[dep]))
+    }
+  }
+  const previousDocument = globalThis.document
+  const previousFetch = globalThis.fetch
+  globalThis.document = { baseURI: 'http://localhost/', visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, body: null }
+  const state = {
+    workspace: { title: '测试工作区', path: 'D:\\ws' },
+    drafts: [
+      { id: 'd-aaa111', title: '界面改版', content: '', updatedAt: 1000, comments: [] },
+      { id: 'd-bbb222', title: '架构方案', content: '', updatedAt: 2000, comments: [] },
+    ],
+    sessionDraftIds: ['d-aaa111'],
+  }
+  let fetches = 0
+  globalThis.fetch = async url => {
+    fetches += 1
+    assert.match(String(url), /discussion\/state\?sessionId=s1/)
+    return { ok: true, status: 200, json: async () => ({ ok: true, value: state }) }
+  }
+  t.after(() => {
+    for (const dispose of disposers.reverse()) { try { dispose() } catch { /* ignore */ } }
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+    if (previousFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = previousFetch
+  })
+  plugin.apply(ctx)
+  const opened = []
+  provide('sidebarRightTabs', { register() { return () => {} } })
+  provide('sidebarRight', { mounted, openTab(kind, options) { opened.push({ kind, options }) } })
+  provide('inputTriggers', { registerSource(source) { registered.push(source); return () => {} } })
+  assert.equal(registered.length, 1)
+  const plan = registered[0]
+  assert.equal(plan.trigger, '/')
+  assert.equal(plan.showGroupTitle, false)
+  const session = { sessionId: 's1' }
+  const req = query => ({ query, position: 'inline', drilled: false, signal: { aborted: false } })
+  const all = await plan.candidates(session, req('plan:'))
+  assert.deepEqual(all.map(c => c.name), ['d-bbb222', 'd-aaa111'])
+  // 未输入冒号时同样列出全部草稿，避免用户以为 /plan 不可用。
+  assert.deepEqual((await plan.candidates(session, req('plan'))).map(c => c.name), ['d-bbb222', 'd-aaa111'])
+  const filtered = await plan.candidates(session, req('plan:架构'))
+  assert.deepEqual(filtered.map(c => c.name), ['d-bbb222'])
+  assert.deepEqual(await plan.candidates(session, req('plan:zzz')), [])
+  assert.deepEqual(await plan.candidates(session, req('abc')), [])
+  assert.equal(fetches, 1)
+  assert.deepEqual(plan.onPick({ candidate: filtered[0] }).insert, {
+    source: 'discussion-draft', ref: 'd-bbb222', label: '架构方案', appearance: 'file', clipboardText: '/plan:d-bbb222',
+  })
+  assert.equal(plan.codec.clipboardText('d-bbb222'), '/plan:d-bbb222')
+  assert.equal(await plan.codec.serialize('d-bbb222'), '讨论草稿《架构方案》（id：d-bbb222）')
+  assert.equal(plan.openReference(session, { ref: 'd-bbb222' }), true)
+  assert.deepEqual(opened.at(-1), { kind: 'discussion-plan', options: { params: { draftId: 'd-bbb222' } } })
+
+  let snapshot = { draft: '/plan:d-aaa111', draftRev: 3, phase: 'plain' }
+  const inserted = []
+  const notices = []
+  const input = {
+    state: { getSnapshot: () => snapshot },
+    focus() {},
+    insertReference(reference, span) { inserted.push({ reference, span }); return true },
+    notify(level, text) { notices.push({ level, text }) },
+    addReferences() { return true },
+    canInsertReferences() { return true },
+  }
+  services.sessions = { binding: id => ({ ctx: { sessionId: id } }) }
+  services.conversation = { input: { for: () => input } }
+  // 裸 /plan 仍是宿主的计划模式命令，本来源不认领。
+  assert.equal(await plan.matchEnter(session, '/plan', { aborted: false }, { attachments: 0 }), undefined)
+  assert.equal(await plan.matchEnter(session, '/plan:d-aaa111', { aborted: false }, { attachments: 0 }), 'handled')
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(inserted.length, 1)
+  assert.equal(inserted[0].reference.ref, 'd-aaa111')
+  assert.equal(inserted[0].reference.source, 'discussion-draft')
+  assert.deepEqual(inserted[0].span, { start: 0, end: '/plan:d-aaa111'.length, draftRev: 3 })
+
+  snapshot = { draft: '/plan:不存在的草稿', draftRev: 4, phase: 'plain' }
+  assert.equal(await plan.matchEnter(session, '/plan:不存在的草稿', { aborted: false }, { attachments: 0 }), 'handled')
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(inserted.length, 1)
+  assert.ok(notices.some(note => note.level === 'error' && note.text.includes('找不到')))
+  assert.equal(await plan.matchEnter(session, '普通消息', { aborted: false }, { attachments: 0 }), undefined)
+})
+
+test('批注工具栏与术语：工具栏位于头部信息行的草稿 id 右侧，界面不再使用旧称', () => {
+  assert.equal(source.includes('全文批注'), false)
+  assert.equal(source.includes("'全文'"), false)
+  assert.equal(source.includes('dsp-head-actions'), false)
+  const toolbar = source.slice(source.indexOf('function renderToolbar()'), source.indexOf('function renderReaderHeader()'))
+  assert.match(toolbar, /className: 'dsp-toolbar'/)
+  assert.match(toolbar, /'添加文档级批注', 'aria-label': '添加文档级批注'/)
+  assert.match(toolbar, /h\(Icon, \{ name: 'plus', size: 14 \}\), '文档级批注'\)/)
+  assert.match(toolbar, /h\(Icon, \{ name: 'chat', size: 14 \}\), '批注总览'/)
+  assert.match(toolbar, /h\(Icon, \{ name: 'link', size: 14 \}\), '在会话中引用本草稿'\)/)
+  assert.match(toolbar, /onClick: citeDraftInComposer/)
+  const cite = source.slice(source.indexOf('function citeDraftInComposer()'), source.indexOf('function renderToolbar()'))
+  assert.match(cite, /sessionInput\(sessionId\)/)
+  assert.match(cite, /input\.focus\(\)/)
+  assert.match(cite, /input\.addReferences\(\[draftReference\(draft\)\]\)/)
+  // 拖拽手柄是纯点阵图标，不带文字；用带边框的方块与不透明颜色提高可见性。
+  assert.match(source, /className: 'dsp-draft-heading-grip', 'aria-hidden': true \}, h\(Icon, \{ name: 'grip', size: 16 \}\)\)/)
+  assert.equal(source.includes("'拖动'"), false)
+  assert.match(source, /\.dsp-draft-heading-grip \{[^}]*border:1px solid var\(--dsw-alias-border-l2\)/)
+  assert.match(source, /\.dsp-draft-heading-grip \{[^}]*color:var\(--dsw-alias-label-secondary\)/)
+  assert.match(source, /\.dsp-toolbar \{[^}]*flex-wrap:wrap;/)
+  // 悬停反馈用宿主的交互悬停色；浅色主题下 bg-layer-1 与 bg-layer-2 同色，不能用它做反馈。
+  assert.match(source, /\.dsp-toolbtn:hover:not\(:disabled\) \{ background:var\(--dsw-alias-interactive-bg-hover\); color:var\(--dsw-alias-brand-primary\); \}/)
+  assert.match(source, /\.dsp-back:hover:not\(:disabled\) \{ background:var\(--dsw-alias-interactive-bg-hover\);[^}]*color:var\(--dsw-alias-brand-primary\); \}/)
+  assert.equal(/:hover[^{]*\{[^}]*var\(--dsw-alias-bg-layer-2\)/.test(source), false)
+  // 悬停标题的提示说明可以拖拽引用。
+  assert.match(source, /title: locked \? draft\.title : '可拖拽标题到会话输入框中引用本草稿'/)
+  // 标题文本不另设自己的 title，否则悬停在文字上时显示的是草稿标题而不是拖拽提示。
+  assert.match(source, /h\('span', \{ className: 'dsp-draft-heading-title' \}, draft\.title\)/)
+  assert.equal(source.includes("className: 'dsp-draft-heading-title', title:"), false)
+  // 工具栏不再绝对定位在角落，而是头部信息行里草稿 id 按钮之后的一项，随吸顶头部固定。
+  assert.match(source, /\.dsp-toolbar \{ flex:0 0 auto; display:inline-flex;/)
+  assert.equal(/\.dsp-toolbar \{[^}]*position:absolute/.test(source), false)
+  assert.match(source, /\.dsp-head-meta \{[^}]*flex-wrap:wrap;/)
+  const header = source.slice(source.indexOf('function renderReaderHeader()'), source.indexOf('function renderReaderBody()'))
+  // 草稿标题与“全部草稿”按钮同一行（.dsp-head-top），标题只渲染这一处。
+  const headTop = header.slice(header.indexOf("className: 'dsp-head-top'"), header.indexOf("className: 'dsp-head-meta'"))
+  assert.match(headTop, /'全部草稿'/)
+  assert.match(headTop, /className: 'dsp-draft-heading'/)
+  assert.equal(header.split("className: 'dsp-draft-heading'").length - 1, 1)
+  assert.equal(/\.dsp-head-top \{[^}]*justify-content:space-between/.test(source), false)
+  assert.match(source, /\.dsp-draft-heading \{[^}]*flex:1 1 auto;/)
+  const meta = header.slice(header.indexOf("className: 'dsp-head-meta'"), header.indexOf('blockedOpen ?'))
+  assert.match(meta, /draft\.id\) : null,\s*renderToolbar\(\),/)
+  assert.equal(source.includes("view === 'reader' ? renderToolbar() : null"), false)
+  assert.match(source, /\.dsp-back \{[^}]*border:1px solid var\(--dsw-alias-border-l2\)/)
 })
