@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-discussion-plan",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "按工作区共享的讨论草稿、文字批注、右侧讨论区与会话面板入口。",

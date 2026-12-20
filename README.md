@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh.md)
 
-`@local/dsh-discussion-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 0.1.0. It gives each workspace a shared place for discussion drafts and text annotations. The model maintains a draft through tools; you read it in the right sidebar, select a passage to leave an annotation, and the model picks the annotation up in the next round. The plugin also bundles the `discuss-and-plan` skill, shown in DSH as “讨论与计划” (“discuss and plan”), for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work.
+`@local/dsh-discussion-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 0.1.1. It gives each workspace a shared place for discussion drafts and text annotations. The model maintains a draft through tools; you read it in the right sidebar, select a passage to leave an annotation, and the model picks the annotation up in the next round. The plugin also bundles the `discuss-and-plan` skill, shown in DSH as “讨论与计划” (“discuss and plan”), for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work.
 
 _Interface labels are quoted in Simplified Chinese as they appear on screen because the plugin interface is currently Chinese only; an English gloss follows at first mention._
 
@@ -43,7 +43,7 @@ How the skill runs a discussion (one question at a time, how decisions and propo
 node --test test/*.test.mjs
 ```
 
-The tests cover data rules, persistence, serialised writes, session and workspace isolation, HTTP routes, Markdown parsing, annotation anchoring, skill registration, and the package manifest. Rendered UI and the auto-open flow need to be checked in a real DSH window; the coverage is listed under [Testing](docs/DETAIL.md#testing) in DETAIL.md.
+The tests cover data rules, persistence, serialised writes, session and workspace isolation, HTTP routes, Markdown parsing, annotation anchoring, late registration of the right-sidebar tab, skill registration, and the package manifest. Rendered UI and the auto-open flow need to be checked in a real DSH window; the coverage is listed under [Testing](docs/DETAIL.md#testing) in DETAIL.md.
 
 ## Licence
 

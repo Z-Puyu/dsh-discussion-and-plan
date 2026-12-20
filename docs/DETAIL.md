@@ -2,7 +2,7 @@
 
 **English** | [简体中文](DETAIL.zh.md)
 
-This document describes the behaviour of the Discussion area plugin (package `@local/dsh-discussion-plan`, version 0.1.0). It is written for people who use the plugin and for developers who build on it. For installation and a quick start, see [README.md](../README.md); for release history, see [CHANGELOG.md](../CHANGELOG.md).
+This document describes the behaviour of the Discussion area plugin (package `@local/dsh-discussion-plan`, version 0.1.1). It is written for people who use the plugin and for developers who build on it. For installation and a quick start, see [README.md](../README.md); for release history, see [CHANGELOG.md](../CHANGELOG.md).
 
 _Interface labels are quoted in Simplified Chinese as they appear on screen because the plugin interface is currently Chinese only; an English gloss follows at first mention._
 
@@ -114,7 +114,7 @@ The client lives in [client.js](../client.js) and is registered through the DSH 
 
 ### Discussion area tab in the right sidebar (“讨论区”)
 
-When the host provides `sidebarRightTabs`, the client registers the tab type `discussion-plan` with the title “讨论区”, sets `keepMounted: true`, and renders its content in the `sidebar.right.pane.tab` slot.
+The client waits until the host provides `sidebarRightTabs` and `sidebarRight`, then registers the tab type `discussion-plan` with the title “讨论区”, sets `keepMounted: true`, and renders its content in the `sidebar.right.pane.tab` slot. Registration lives in the service scope, so it is added when the host service becomes available after plugin startup and is repeated automatically if the service is rebuilt.
 
 - **Header**: shows the icon, the title “讨论区”, and the current workspace title; hovering the workspace title shows the full path. When a draft is shown, its id appears on the right. Clicking the id attempts to copy it to the clipboard and shows “已复制” (“copied”) for about 1.5 seconds; if the clipboard is unavailable, the id stays on the button for manual copying. The selector below lists every draft in the current workspace by title, with the number of open annotations when there are any.
 - **Current draft**: when the tab's navigation parameters carry a `draftId`, that draft is selected; otherwise the current selection stays. If the selected draft is not in the list, the interface falls back to the first draft in the session draft list, then to the most recently updated draft in the workspace. Switching drafts clears the temporary selection, closes the annotation editor, collapses resolved annotations, and scrolls back to the top.
@@ -244,9 +244,9 @@ Any other unexpected error returns 500, with the error code taken from the error
 
 ## Host dependencies and fallbacks
 
-- [package.json](../package.json) declares the package name `@local/dsh-discussion-plan`, version `0.1.0`, `private: true`, the MIT licence, and the icon. `dsh.bundle.patch` points to [cordis.patch.yml](../cordis.patch.yml), which inserts this plugin under the id `discussion-plan`. `dsh.client` declares a web client loaded immediately that injects `@deepseek-ai/dsh-client-ui-slots`, `@deepseek-ai/dsh-client-ui-sidebar-right`, and `@deepseek-ai/dsh-client-ui-session-panel`. `engines.dsh` is `>=0.3.0-rc.1 <0.4.0`.
+- [package.json](../package.json) declares the package name `@local/dsh-discussion-plan`, version `0.1.1`, `private: true`, the MIT licence, and the icon. `dsh.bundle.patch` points to [cordis.patch.yml](../cordis.patch.yml), which inserts this plugin under the id `discussion-plan`. `dsh.client` declares a web client loaded immediately that injects `@deepseek-ai/dsh-client-ui-slots`, `@deepseek-ai/dsh-client-ui-sidebar-right`, and `@deepseek-ai/dsh-client-ui-session-panel`. `engines.dsh` is `>=0.3.0-rc.1 <0.4.0`.
 - The Host entry [index.js](../index.js) depends on the `tools` service. HTTP routes are mounted when `webServer` is available, and the skill is registered when `skills` is available; a missing service only leaves that part unmounted.
-- The client depends on `slots`. The right-sidebar tab is registered only when the host provides `sidebarRightTabs.register`. Auto-open relies on `sidebarRight.openTab` and `sidebarRight.mounted`; when the service is unavailable, opening fails and the event stays in the data for retry. The plugin does not depend on better-sidebar or a context statistics plugin.
+- The client depends on `slots`. It registers the right-sidebar tab type and content slot through `ctx.inject(['sidebarRightTabs', 'sidebarRight'])` once those host services are ready; when the host has no right sidebar they are skipped, and they are re-registered automatically if the services are rebuilt. Auto-open relies on `sidebarRight.openTab` and `sidebarRight.mounted`; when the service is unavailable, opening fails and the event stays in the data for retry. The plugin does not depend on better-sidebar or a context statistics plugin.
 - The name, description, and detail document of the plugin manager entry come from [locale/zh.json](../locale/zh.json) and [locale/en.json](../locale/en.json). The Chinese entry points to this document's Chinese version [DETAIL.zh.md](DETAIL.zh.md); the English entry points to [DETAIL.md](DETAIL.md).
 
 ## Repository layout
@@ -286,7 +286,7 @@ node --test test/*.test.mjs
 
 - [test/host.test.mjs](../test/host.test.mjs): draft and annotation rules, auto-open events, draft resolution, file persistence, serial writes, workspace isolation, and the tool surface.
 - [test/http.test.mjs](../test/http.test.mjs): HTTP routes, same-origin checks, and error responses.
-- [test/client.test.mjs](../test/client.test.mjs): client module id, Markdown parsing, and annotation anchoring.
+- [test/client.test.mjs](../test/client.test.mjs): client module id, Markdown parsing, annotation anchoring, and right-sidebar tab registration when the host services arrive late.
 - [test/skills.test.mjs](../test/skills.test.mjs): skill registration, completeness of the reference guides, package manifest, icon, and localised detail paths.
 
 Rendered UI, polling, and the auto-open flow depend on a real DSH window. They are outside the automated tests and need to be checked by hand in the installed host.

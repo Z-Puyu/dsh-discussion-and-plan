@@ -2,7 +2,7 @@
 
 [English](DETAIL.md) | **简体中文**
 
-本文说明“讨论区”插件（包名 `@local/dsh-discussion-plan`，版本 0.1.0）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与快速入门见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
+本文说明“讨论区”插件（包名 `@local/dsh-discussion-plan`，版本 0.1.1）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与快速入门见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
 
 ## 术语
 
@@ -112,7 +112,7 @@
 
 ### 右侧“讨论区”标签
 
-宿主提供 `sidebarRightTabs` 时，客户端注册标签类型 `discussion-plan`，标题为“讨论区”，设置 `keepMounted: true`，并在 `sidebar.right.pane.tab` 槽中渲染标签内容。
+客户端等待宿主提供 `sidebarRightTabs` 与 `sidebarRight` 后，注册标签类型 `discussion-plan`，标题为“讨论区”，设置 `keepMounted: true`，并在 `sidebar.right.pane.tab` 槽中渲染标签内容。注册挂在服务作用域下：宿主服务晚于插件启动时仍会补上，服务重建时会自动重新注册。
 
 - **头部**：显示图标、标题“讨论区”和当前工作区标题，悬停在工作区标题上可以看到完整路径。有草稿时右侧显示草稿 id，点击后尝试写入剪贴板，并显示约 1.5 秒的“已复制”；剪贴板不可用时 id 仍显示在按钮上供手动复制。下方的下拉框列出当前工作区的全部草稿，每项显示标题，有未解决批注时附带数量。
 - **当前草稿**：标签的导航参数带 `draftId` 时选中该草稿，否则保留已有选择。所选草稿不在列表中时，依次回退到该会话涉及列表中的第一份草稿、工作区最近更新的草稿。切换草稿会清空临时选区、关闭批注编辑器、收起已解决批注并滚回顶部。
@@ -242,9 +242,9 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 
 ## 宿主依赖与降级
 
-- [package.json](../package.json) 声明包名 `@local/dsh-discussion-plan`、版本 `0.1.0`、`private: true`、MIT 许可证与图标。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。
+- [package.json](../package.json) 声明包名 `@local/dsh-discussion-plan`、版本 `0.1.1`、`private: true`、MIT 许可证与图标。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。
 - Host 入口 [index.js](../index.js) 依赖 `tools` 服务。`webServer` 可用时挂载 HTTP 路由，`skills` 可用时注册技能，缺少对应服务时只是不挂载那一部分。
-- 客户端依赖 `slots`。右侧标签只在宿主提供 `sidebarRightTabs.register` 时注册。自动打开依赖 `sidebarRight.openTab` 与 `sidebarRight.mounted`；服务不可用时打开失败，事件留在数据中等待重试。插件不依赖 better-sidebar 或上下文统计插件。
+- 客户端依赖 `slots`。右侧标签类型与内容槽通过 `ctx.inject(['sidebarRightTabs', 'sidebarRight'])` 等宿主服务就绪后注册；宿主不提供右侧边栏时跳过，服务重建时自动重新注册。自动打开依赖 `sidebarRight.openTab` 与 `sidebarRight.mounted`；服务不可用时打开失败，事件留在数据中等待重试。插件不依赖 better-sidebar 或上下文统计插件。
 - 插件管理条目的名称、描述和详情文档来自 [locale/zh.json](../locale/zh.json) 与 [locale/en.json](../locale/en.json)。中文条目指向本文，英文条目指向 [DETAIL.md](DETAIL.md)。
 
 ## 目录结构
@@ -284,7 +284,7 @@ node --test test/*.test.mjs
 
 - [test/host.test.mjs](../test/host.test.mjs)：草稿与批注规则、自动打开事件、草稿解析、文件持久化、串行写入、工作区隔离与工具面。
 - [test/http.test.mjs](../test/http.test.mjs)：HTTP 路由、同源校验与错误返回。
-- [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id、Markdown 解析、批注定位。
+- [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id、Markdown 解析、批注定位、右侧标签在宿主服务晚到时的注册。
 - [test/skills.test.mjs](../test/skills.test.mjs)：技能注册、参考文档完整性、包声明、图标与本地化详情路径。
 
 界面渲染、轮询与自动打开流程依赖真实的 DSH 窗口，不在自动化测试范围内，需要在安装后的宿主中手动验证。

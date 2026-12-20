@@ -113,3 +113,65 @@ test('parseBlocks：未闭合代码块与空内容不报错', () => {
   assert.equal(blocks[0].text, '只有代码\n还在继续')
   assert.deepEqual(parseBlocks(''), [])
 })
+
+test('右侧标签：等 sidebarRightTabs 与 sidebarRight 就绪后注册类型和内容槽', t => {
+  const types = []
+  const registrations = []
+  const pending = []
+  const services = {}
+  const disposers = []
+  const mounted = { getSnapshot: () => undefined, subscribe: () => () => {} }
+
+  const scopeOf = get => ({
+    get,
+    effect(fn) {
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
+      return dispose
+    },
+    slots: {
+      inject(_name, callback) {
+        return callback()
+      },
+      register(definition, component) {
+        registrations.push({ definition, component })
+        return () => {
+          registrations.splice(registrations.findIndex(item => item.definition === definition), 1)
+        }
+      },
+    },
+  })
+
+  t.after(() => {
+    for (const dispose of disposers.reverse()) dispose()
+  })
+
+  const ctx = scopeOf(name => services[name])
+  ctx.inject = (deps, callback) => {
+    pending.push({ deps, callback })
+  }
+  const provide = (name, value) => {
+    services[name] = value
+    for (let index = pending.length - 1; index >= 0; index--) {
+      const item = pending[index]
+      if (!item.deps.every(dep => services[dep] !== undefined)) continue
+      pending.splice(index, 1)
+      item.callback(scopeOf(dep => services[dep]))
+    }
+  }
+
+  plugin.apply(ctx)
+  // 启动时宿主还没提供右侧边栏服务：不抛错，也不留下无效的注册。
+  assert.equal(types.length, 0)
+  assert.equal(registrations.some(item => item.definition.name === 'sidebar.right.pane.tab'), false)
+
+  // 只到了一个服务时继续等待；两个都到齐后补上类型和内容槽。
+  provide('sidebarRightTabs', { register(definition) { types.push(definition); return () => {} } })
+  assert.equal(types.length, 0)
+  provide('sidebarRight', { mounted, openTab() {} })
+
+  assert.deepEqual(types.map(item => [item.id, item.kind, item.keepMounted]), [['discussion-plan', 'discussion-plan', true]])
+  assert.equal(types[0].title(), '讨论区')
+  assert.ok(registrations.some(item => item.definition.name === 'sidebar.right.pane.tab'
+    && item.definition.key === 'discussion-plan' && typeof item.component === 'function'))
+})

@@ -2,6 +2,11 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
+## 2026-12-20 · v0.1.1 fix Discussion area not opening in the right sidebar
+
+- Fixed the client skipping tab registration when the host's right-sidebar services were not yet ready, which made drafts in the floating session panel unresponsive on click, hid the “讨论区” tab, and stopped draft updates from expanding the sidebar automatically. The client now waits for `sidebarRightTabs` and `sidebarRight` to become available before registering the tab type and its content slot, and re-registers them if the services are rebuilt.
+- Added a regression test that simulates the right-sidebar services becoming available after the client starts and verifies that both the tab type and the content slot are registered.
+
 ## 2026-12-20 · v0.1.0 first release
 
 The first release, for DSH 0.3, contains:

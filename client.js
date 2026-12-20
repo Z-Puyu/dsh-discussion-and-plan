@@ -1082,19 +1082,20 @@ window.__ModuleLoader__.load({
           key: SECTION_ID,
         }, SessionDraftsCount))
 
-        const tabs = typeof ctx.get === 'function' ? ctx.get('sidebarRightTabs') : undefined
-        if (tabs && typeof tabs.register === 'function') {
-          ctx.effect(() => tabs.register({
+        // 右侧边栏服务可能晚于本插件的 apply 就绪，等它们可用了再注册；服务重建时子作用域会自动重新注册。
+        ctx.inject(['sidebarRightTabs', 'sidebarRight'], (scope) => {
+          const tabs = scope.get('sidebarRightTabs')
+          scope.effect(() => tabs.register({
             id: TAB_KIND,
             kind: TAB_KIND,
             title: () => '讨论区',
             guide: [{ id: 'discussion', order: 50, title: () => '讨论区', description: () => '当前工作区的讨论草稿与批注' }],
             keepMounted: true,
           }), 'discussion-plan: sidebar tab type')
-          ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          scope.effect(() => scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
             name: 'sidebar.right.pane.tab', key: TAB_KIND,
-          }, TabBody))
-        }
+          }, TabBody)), 'discussion-plan: sidebar tab body')
+        })
       },
     }
   },
