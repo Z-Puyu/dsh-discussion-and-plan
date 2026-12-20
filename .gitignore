@@ -1,0 +1,11 @@
+# Local agent instructions
+AGENTS.md
+
+# Editor settings
+.obsidian/
+
+# Plugin runtime data (discussion store lives in .dsh/discussion/)
+.dsh/
+
+# Dependencies
+node_modules/

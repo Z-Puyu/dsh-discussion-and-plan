@@ -1,0 +1,4 @@
+- insert:
+    - id: discussion-plan
+      name: '@local/dsh-discussion-plan'
+      config: {}
