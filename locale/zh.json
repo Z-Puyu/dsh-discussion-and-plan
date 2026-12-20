@@ -2,6 +2,6 @@
   "meta": {
     "title": "讨论区",
     "description": "按工作区共享的讨论草稿与文字批注；在右侧边栏实时展示，并在会话面板列出当前会话涉及的草稿。",
-    "detail": "docs/DETAIL.md"
+    "detail": "docs/DETAIL.zh.md"
   }
 }

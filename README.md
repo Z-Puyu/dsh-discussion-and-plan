@@ -1,32 +1,48 @@
-# @local/dsh-discussion-plan
+# Discussion area
 
-DSH 0.3 插件：按工作区保存的讨论草稿、文字批注、右侧「讨论区」标签，以及右上角会话面板中的草稿入口。
+**English** | [简体中文](README.zh.md)
 
-## 组成
+`@local/dsh-discussion-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 0.1.0. It gives each workspace a shared place for discussion drafts and text annotations. The model maintains a draft through tools; you read it in the right sidebar, select a passage to leave an annotation, and the model picks the annotation up in the next round. The plugin also bundles the “讨论与计划” (“discuss and plan”) skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work.
 
-- `index.js`：Host 入口，注册 5 个工具、HTTP 数据路由与内置技能。
-- `src/workspace.js`：会话与工作区解析。
-- `src/store.js`：草稿、批注与文件存储（每个工作区一个 `.dsh/discussion/store.json`）。
-- `src/tools.js`：`discussion_create`、`discussion_read`、`discussion_update`、`discussion_list_comments`、`discussion_resolve_comments`。
-- `src/http.js`：`/discussion/state`、`/discussion/comment`、`/discussion/touch`。
-- `client.js`：官方右侧边栏标签、会话面板 `conversation.session.panel.section` 区、轮询枢纽与自动打开。
-- `skills/discuss-and-plan/`：从 Codex plan 技能翻译并适配的「讨论与计划」技能。
+## Features
 
-## 安装与卸载
+- **Shared per workspace.** Every session in a workspace sees the same drafts; other workspaces see none of them. Data lives in each workspace's own `.dsh/discussion/store.json`.
+- **讨论区 in the right sidebar.** Shows the current workspace's draft bodies, open annotations, and resolved annotations in a collapsed group. A selector at the top switches to other drafts in the same workspace, and one click copies the draft id.
+- **Text annotations.** Select a passage in the body and choose “批注” (“annotate”); your comment is linked to the quoted text and its surrounding characters. After the draft changes, the annotation still tracks down the same passage where possible. When it cannot be found, it is marked “原文已变更” (“source text changed”) and kept.
+- **Handling annotations.** Each round the model reads the body first and then lists open annotations separately. An annotation it has addressed is marked resolved with a short note; the interface collapses it by default and the model's tools no longer return it. There are five model tools: `discussion_create`, `discussion_read`, `discussion_update`, `discussion_list_comments`, and `discussion_resolve_comments`.
+- **讨论草稿 in the session panel.** The session panel in the top-right corner lists only the drafts this session has been involved with, shows each draft's open annotation count, and opens the draft on the right when a row is clicked.
+- **Auto-open and refresh.** When the model creates a draft or actually changes one in the session currently on screen, the discussion area opens on the right and switches to that draft. Work in a background session does not interrupt the current page. The interface refreshes by polling about every 900 milliseconds. For the full set of triggers, see [Polling, auto-open, and acknowledgment](docs/DETAIL.md#polling-auto-open-and-acknowledgment) in DETAIL.md.
+- **Bundled “讨论与计划” skill.** `discuss-and-plan` was translated from the Codex-bundled plan skill 0.45.2 into Chinese and adapted to this plugin's workflow. Both the model and the user can invoke it, and eight Chinese reference guides ship with it.
 
-用宿主插件管理安装本地目录：**插件 → 添加插件**，选择本目录。安装后在任意会话打开右侧「讨论区」标签；右上角会话面板会自动出现「讨论草稿」区（有涉及草稿时）。卸载插件不会自动删除各工作区已有的 `.dsh/discussion/` 数据。
+## Installation
 
-## 测试
+The plugin targets DSH `>=0.3.0-rc.1 <0.4.0`. Install the local directory from the host's plugin manager: **插件 → 添加插件** (Plugins → Add plugin), then select this directory. After installation, open the “讨论区” tab in the right sidebar of any session. Once the current session has been involved with a draft, a “讨论草稿” (“Discussion drafts”) section appears in the session panel in the top-right corner.
+
+Uninstalling the plugin does not delete existing discussion data from workspaces. To clear the data of a workspace, follow [Data storage](docs/DETAIL.md#data-storage) in DETAIL.md.
+
+## Getting started
+
+1. Ask the model in chat to use the “讨论与计划” skill to discuss something, for example: “Let's talk this requirement through before deciding how to build it.”
+2. The model calls `discussion_create` to create a draft. The discussion area opens on the right and shows it.
+3. Select a passage in the body, click “批注” (“annotate”) at the bottom, write your comment, and save it.
+4. In the next round the model reads the body and the open annotations, updates the draft, and then marks the annotations it has addressed as resolved with a note.
+
+How the skill runs a discussion (one question at a time, how decisions and proposals are recorded, when to ask for review, and what happens after approval) is described under [Bundled skill](docs/DETAIL.md#bundled-skill) in DETAIL.md.
+
+## Documentation
+
+- [DETAIL.md](docs/DETAIL.md): features and behavior in detail, including terminology, model tools, the bundled skill, interface behavior, data storage, browser routes, host dependencies, and known limits.
+- [CHANGELOG.md](CHANGELOG.md): release history.
+- Simplified Chinese: [README.zh.md](README.zh.md), [docs/DETAIL.zh.md](docs/DETAIL.zh.md), [CHANGELOG.zh.md](CHANGELOG.zh.md).
+
+## Testing
 
 ```powershell
 node --test test/*.test.mjs
 ```
 
-测试覆盖 Host 的数据规则、持久化、会话/工作区隔离、工具面无 list、Markdown 解析与批注引用定位。界面与自动打开流程需要在真实 DSH 窗口里验证。
+The tests cover data rules, persistence, serialized writes, session and workspace isolation, HTTP routes, Markdown parsing, annotation anchoring, skill registration, and the package manifest. Rendered UI and the auto-open flow need to be checked in a real DSH window; the coverage is listed under [Testing](docs/DETAIL.md#testing) in DETAIL.md.
 
-## 行为边界
+## License
 
-- 用户不直接编辑草稿正文，只通过聊天让模型更新、通过选区添加批注。
-- 没有已解决批注重新打开、草稿删除/归档、版本历史、附件或专用图表渲染。
-- 只使用 DSH 官方扩展点，不依赖 better-sidebar。
-- 更完整的说明见 [docs/DETAIL.md](docs/DETAIL.md)。
+[MIT](LICENSE)
