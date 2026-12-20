@@ -2,6 +2,20 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
+## 2026-12-20 · v0.5.0 bilingual interface, tool descriptions, and skill listing description
+
+- **Bilingual client interface.** The client injects the host `locale` service and registers Chinese and English dictionaries. Buttons, titles, empty states, confirmation banners, validation errors, toasts, and relative times switch immediately with the DSH interface language, and the right-sidebar Discussion area tab title is registered in the title slot. Errors returned by the server and shown to the user are resolved by error code in the active language. A Chinese host language uses Simplified Chinese; every other language falls back to English.
+- **Bilingual tool descriptions.** The `discussion_*` tools gain English descriptions and parameter descriptions. Host reads and watches the persisted `locale.preference` through the settings service; when the language actually changes, the old tool definitions are disposed and registered again. The new descriptions take effect from the next model step, while tool names, parameter names, and behaviour stay unchanged.
+- **Localised skill listing description.** The `SKILL.md` frontmatter gains `descriptionEn`; the skill provider returns the English description in English environments and invalidates the catalogue cache when the preference changes. The skill body and reference guides remain in one Chinese copy, and the skill name stays `discuss-and-plan`.
+- **Tests and documentation.** `test/i18n.test.mjs` is added and the client tests are extended to cover dictionary completeness, language fallback, tool re-registration, and skill description switching. The Chinese and English README, DETAIL, and CHANGELOG are updated, and the version rises to `0.5.0`.
+
+## 2026-12-20 · v0.4.6 publish under a public package name and rewrite the README user guide
+
+- **Public package name.** The package name changes from `@local/dsh-discussion-plan` to `dsh-discussion-and-plan`, `private: true` is removed, and `repository`, `homepage`, `bugs`, and `keywords` are added. The plugin row name in `cordis.patch.yml`, the module id and visualisation fence layer id in `client.js`, and the test assertions are updated to match.
+- **README user guide.** The English and Chinese READMEs are rewritten into an introduction, features, installation, and a sectioned user guide. The guide covers starting a discussion, the Discussion area, text and document-level annotations, handling annotations, the draft library, referencing drafts in a session, the session panel and automatic refresh, the model tools, embedded HTML visualisations, and data storage and known limits.
+- **Real interface screenshots.** Four screenshots captured in the running DSH desktop host are added under `docs/media/`: the Discussion area with a badge, the annotation card, the annotation overview, and the draft library; `screenshots.json` lists them for the market detail page.
+- **Documentation sync.** The Chinese and English DETAIL documents carry the new package name, version, and publication metadata, and their repository layout tables list the screenshots and `screenshots.json`.
+
 ## 2026-12-20 · v0.4.5 fix visualisation cards expanding into empty space
 
 - **Content-fitted height.** The bridge script injected into the iframe measures the body's content height and reports it to the parent; the iframe's height is set to that height, capped at 360 pixels when collapsed and at `min(78vh, 1000px)` when expanded, with inner scrolling beyond the cap. Content no taller than 360 pixels (such as the `theme-demo.html` sample) no longer shows “展开” (“expand”), and expanding never adds only empty space.

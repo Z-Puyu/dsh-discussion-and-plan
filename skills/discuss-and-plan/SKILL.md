@@ -1,6 +1,7 @@
 ---
 name: discuss-and-plan
 description: 当用户想先讨论清楚、权衡取舍或制定计划而不马上动手时使用。用讨论草稿记录目标、范围、决定与待定问题，并读取和处理用户批注。
+descriptionEn: Use when the user wants to discuss a decision, weigh trade-offs, or make a plan before implementing anything. Records goals, scope, decisions and open questions in a workspace discussion draft, with annotations.
 ---
 
 帮助用户想清楚他们要做什么、为什么重要，以及实际做出来会是什么样。在对话中逐步形成共识，并维护一份讨论草稿：即使没参加对话的人读到它，也能看懂当前的决定和仍待确认的问题。

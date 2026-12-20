@@ -4,6 +4,7 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { hostLanguage, watchHostLanguage } from './language.js'
 
 const PROVIDER = 'discussion-plan'
 const SKILL_NAME = 'discuss-and-plan'
@@ -25,10 +26,16 @@ function parseSkill(text) {
     data[kv[1]] = value
   }
   if (typeof data.name !== 'string' || typeof data.description !== 'string') return null
-  return { name: data.name, description: data.description, whenToUse: typeof data.whenToUse === 'string' ? data.whenToUse : undefined, content: match[2].trim() }
+  return {
+    name: data.name,
+    description: data.description,
+    descriptionEn: typeof data.descriptionEn === 'string' ? data.descriptionEn : undefined,
+    whenToUse: typeof data.whenToUse === 'string' ? data.whenToUse : undefined,
+    content: match[2].trim(),
+  }
 }
 
-async function readSkill() {
+async function readSkill(language) {
   const dir = skillDir()
   const path = join(dir, 'SKILL.md')
   let text
@@ -39,44 +46,57 @@ async function readSkill() {
   }
   const skill = parseSkill(text)
   if (skill === null) return null
-  return { ...skill, dir, path }
+  const description = language === 'en' && skill.descriptionEn !== undefined ? skill.descriptionEn : skill.description
+  return { ...skill, description, dir, path }
 }
 
-export function registerSkillProvider(skills) {
-  return skills.registerProvider(() => ({
-    name: PROVIDER,
-    async list() {
-      const skill = await readSkill()
-      if (skill === null) return []
-      return [{
-        name: skill.name,
-        description: skill.description,
-        ...(skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse }),
-        invocation: { modelInvocable: true, userInvocable: true },
-        source: 'bundled',
-        provider: PROVIDER,
-        rank: SKILL_RANK,
-        locator: skill.dir,
-        resourceBase: { kind: 'directory', path: skill.dir },
-        path: skill.path,
-      }]
-    },
-    async get(candidate) {
-      if (candidate?.name !== SKILL_NAME) return undefined
-      if (typeof candidate?.locator === 'string' && candidate.locator !== skillDir()) return undefined
-      const skill = await readSkill()
-      if (skill === null) return undefined
-      return {
-        name: skill.name,
-        description: skill.description,
-        ...(skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse }),
-        invocation: { modelInvocable: true, userInvocable: true },
-        source: 'bundled',
-        provider: PROVIDER,
-        content: skill.content,
-        resourceBase: { kind: 'directory', path: skill.dir },
-        path: skill.path,
-      }
-    },
-  }))
+export function registerSkillProvider(skills, ctx) {
+  let control = null
+  const language = () => (ctx === undefined ? 'zh' : hostLanguage(ctx))
+  const dispose = skills.registerProvider(created => {
+    control = created
+    return {
+      name: PROVIDER,
+      async list() {
+        const skill = await readSkill(language())
+        if (skill === null) return []
+        return [{
+          name: skill.name,
+          description: skill.description,
+          ...(skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse }),
+          invocation: { modelInvocable: true, userInvocable: true },
+          source: 'bundled',
+          provider: PROVIDER,
+          rank: SKILL_RANK,
+          locator: skill.dir,
+          resourceBase: { kind: 'directory', path: skill.dir },
+          path: skill.path,
+        }]
+      },
+      async get(candidate) {
+        if (candidate?.name !== SKILL_NAME) return undefined
+        if (typeof candidate?.locator === 'string' && candidate.locator !== skillDir()) return undefined
+        const skill = await readSkill(language())
+        if (skill === null) return undefined
+        return {
+          name: skill.name,
+          description: skill.description,
+          ...(skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse }),
+          invocation: { modelInvocable: true, userInvocable: true },
+          source: 'bundled',
+          provider: PROVIDER,
+          content: skill.content,
+          resourceBase: { kind: 'directory', path: skill.dir },
+          path: skill.path,
+        }
+      },
+    }
+  })
+  const stop = ctx === undefined ? () => {} : watchHostLanguage(ctx, () => {
+    if (typeof control?.invalidate === 'function') control.invalidate()
+  })
+  return () => {
+    stop()
+    if (typeof dispose === 'function') dispose()
+  }
 }

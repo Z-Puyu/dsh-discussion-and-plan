@@ -1,10 +1,24 @@
 {
-  "name": "@local/dsh-discussion-plan",
-  "version": "0.4.5",
-  "private": true,
+  "name": "dsh-discussion-and-plan",
+  "version": "0.5.0",
   "type": "module",
   "description": "按工作区共享的讨论草稿、文字与文档级批注、右侧讨论区与会话面板入口。",
   "license": "MIT",
+  "homepage": "https://github.com/Z-Puyu/dsh-discussion-and-plan#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Z-Puyu/dsh-discussion-and-plan.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Z-Puyu/dsh-discussion-and-plan/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "discussion",
+    "annotations",
+    "planning"
+  ],
   "icon": "icon.svg",
   "exports": {
     ".": "./index.js",
@@ -21,6 +35,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
+    "screenshots.json",
     "icon.svg",
     "README.md"
   ],
@@ -32,6 +47,7 @@
       "platform": "web",
       "immediately": true,
       "inject": [
+        "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-slots",
         "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-ui-session-panel"

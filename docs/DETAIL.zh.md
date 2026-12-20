@@ -2,7 +2,7 @@
 
 [English](DETAIL.md) | **简体中文**
 
-本文说明“讨论区”插件（包名 `@local/dsh-discussion-plan`，版本 0.4.5）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与快速入门见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
+本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 0.5.0）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
 
 ## 术语
 
@@ -91,7 +91,9 @@
 
 插件随包提供一个技能 `discuss-and-plan`，在 DSH 中显示为“讨论与计划”。技能提供者的 name 为 `discussion-plan`，来源为 `bundled`，模型与用户都可以调用，rank 为 600。实现在 [src/skills.js](../src/skills.js)，正文是 [skills/discuss-and-plan/SKILL.md](../skills/discuss-and-plan/SKILL.md)。
 
-技能内容改编自 Codex 随附的 plan 技能 0.45.2，适配为使用 `discussion_*` 工具与 DSH 的 API 和机制。提供者在读取时解析 frontmatter 的 `name` 和 `description`（以及可选的 `whenToUse`），返回去掉 frontmatter 的正文，并把技能目录作为资源目录交给模型。技能文件缺失或无法解析时提供者返回空列表；按名字取技能时名字必须是 `discuss-and-plan`，带 locator 时必须指向本包的技能目录。
+技能内容改编自 Codex 随附的 plan 技能 0.45.2，适配为使用 `discussion_*` 工具与 DSH 的 API 和机制。提供者在读取时解析 frontmatter 的 `name`、`description`、可选的 `descriptionEn`（以及可选的 `whenToUse`），返回去掉 frontmatter 的正文，并把技能目录作为资源目录交给模型。技能文件缺失或无法解析时提供者返回空列表；按名字取技能时名字必须是 `discuss-and-plan`，带 locator 时必须指向本包的技能目录。
+
+技能的列表描述跟随 Host 侧读取到的界面语言偏好：中文环境返回 `description`，英文环境返回 `descriptionEn`（缺失时回退 `description`），其它语言回退英文。两种语言使用同一个技能名、同一份 `SKILL.md` 正文和同一个资源目录，不维护英文正文或参考指南。Host 侧通过设置服务读取并监听持久化的语言偏好；偏好实际改变时让技能目录缓存失效，使下一步的模型技能目录与下一次技能读取使用新语言的描述。
 
 技能目录随包的八份中文参考指南：
 
@@ -116,11 +118,13 @@
 
 ## 界面行为
 
-客户端实现在 [client.js](../client.js)，通过 DSH 的模块加载器注册，只依赖 React 与宿主的公开槽位和服务。界面文案只有简体中文，不随宿主语言切换。
+客户端实现在 [client.js](../client.js)，通过 DSH 的模块加载器注册，只依赖 React 与宿主的公开槽位和服务。客户端注入宿主的 `locale` 服务，以命名空间 `discussion-plan` 注册中英两套界面字典；文案、按钮、提示、确认框、校验错误与相对时间都按当前界面语言显示。Host 返回并直接展示给用户的错误在界面按错误码取当前语言文案，不直接透传服务端的中文文本。宿主界面语言为中文时使用简体中文，其它语言回退英文。
+
+已打开的讨论区与会话面板通过 `ctx.locale` 的订阅和组件自带的语言订阅重新渲染；右侧标签标题另外注册到 `sidebar.right.pane.tab.title` 标题席位，不依赖标签打开时捕获的初始标题。Host 侧读取的是设置服务中持久化的界面语言偏好，所以工具说明与技能列表描述比客户端界面晚一次设置写入，从下一个模型步骤或下一次技能读取生效。
 
 ### 右侧“讨论区”标签
 
-客户端等待宿主提供 `sidebarRightTabs` 与 `sidebarRight` 后，注册标签类型 `discussion-plan`，标题为“讨论区”，设置 `keepMounted: true`，并在 `sidebar.right.pane.tab` 槽中渲染标签内容。注册挂在服务作用域下：宿主服务晚于插件启动时仍会补上，服务重建时会自动重新注册。
+客户端等待宿主提供 `sidebarRightTabs` 与 `sidebarRight` 后，注册标签类型 `discussion-plan`，标题为“讨论区”（英文界面为 “Discussion area”），设置 `keepMounted: true`，在 `sidebar.right.pane.tab` 槽中渲染标签内容，并在 `sidebar.right.pane.tab.title` 槽中注册随语言切换的标题组件。注册挂在服务作用域下：宿主服务晚于插件启动时仍会补上，服务重建时会自动重新注册。
 
 - **阅读视图头部与批注工具栏**：头部在桌面宽度下排成两行。第一行左侧是带列表图标、圆角边框和底色的“全部草稿”按钮，点击进入草稿列表页；紧接在按钮右侧是当前草稿的标题。标题前有一个点阵拖拽手柄：16 像素的握把点阵图标放在带边框与底色的小方块里，使用不透明的次级文字色，不带文字标签；悬停标题时手柄变为品牌色。整行标题可拖到输入框插入引用（见“拖拽草稿到输入框”），悬停标题文字或手柄时的提示都是“可拖拽标题到会话输入框中引用本草稿”。标题过长时以省略号收尾，没有草稿时这一行只显示“讨论区”标识。第二行依次是工作区标题（悬停显示完整路径）、当前草稿 id 和批注工具栏：点击 id 复制成功时显示“已复制”，失败时显示“复制失败”，约 1.5 秒后恢复。批注工具栏紧接在草稿 id 右边，是一张带边框与底色的圆角小卡片，内含三个带图标和文字的按钮：“文档级批注”（加号）、“批注总览”（气泡；有未解决批注时在文字后显示数量徽标）和“在会话中引用本草稿”（链环图标，把当前草稿的引用芯片插入当前会话输入框的光标处）。工具栏放不下时按钮可换行。“全部草稿”与工具栏按钮悬停时使用宿主的交互悬停背景色（`--dsw-alias-interactive-bg-hover`），文字或图标同时变为品牌色；浅色主题下宿主的分层背景色相同，不用它们表现悬停。头部保持吸顶，工具栏随头部固定，不随正文滚动；面板过窄时第二行可以换行，工作区标题先收缩省略。打开批注总览时工具栏被总览覆盖，关闭后焦点回到“批注总览”按钮。正在写批注或编辑批注时，“全部草稿”按钮与这两个入口暂时禁用，草稿标题也不可拖，先保存或取消才能离开。
 - **当前草稿**：标签的导航参数带 `draftId`、从会话面板打开草稿或模型自动打开时，都选中对应草稿并切回阅读视图。否则保留已有选择；所选草稿不在列表中时，依次回退到该会话涉及列表中的第一份草稿、工作区最近更新的草稿。切换草稿会清空临时选区、关闭批注编辑器与浮卡、关闭批注总览、清空提示，并滚回顶部。
@@ -169,11 +173,11 @@ Markdown 由客户端内置的解析器渲染（`parseBlocks` 与 `parseInline`�
 
 客户端在宿主提供 `inputTriggers` 服务时注册一个 `/` 候选来源（名称 `discussion-draft`，`showGroupTitle: false`）。
 
-- **候选**：输入框里光标前的词是 `/plan`（还没有输入冒号）或以 `/plan:` 开头时，来源调用 `GET /discussion/state` 取当前会话所在工作区的草稿，按最近更新排序列出。只输入 `/plan` 时列出全部草稿，冒号后的片段才参与过滤，同时匹配草稿 id 与标题，不区分大小写。每个候选的 `name` 与值是草稿 id，标题作为显示名，描述显示相对更新时间与未解决批注数，分组小标题为“讨论草稿”。其他 `/` 输入返回空。宿主的命令与技能分组照常显示，草稿分组排在其后（来源 order 为 40）。
+- **候选**：输入框里光标前的词是 `/plan`（还没有输入冒号）或以 `/plan:` 开头时，来源调用 `GET /discussion/state` 取当前会话所在工作区的草稿，按最近更新排序列出。只输入 `/plan` 时列出全部草稿，冒号后的片段才参与过滤，同时匹配草稿 id 与标题，不区分大小写。每个候选的 `name` 与值是草稿 id，标题作为显示名，描述显示相对更新时间与未解决批注数，分组小标题为“讨论草稿”（英文界面为 “Discussion drafts”）。其他 `/` 输入返回空。宿主的命令与技能分组照常显示，草稿分组排在其后（来源 order 为 40）。
 - **数据缓存**：每个会话的草稿目录缓存约 1 秒，期间连续输入只过滤本地数据；过期后的再次输入重新请求。
 - **选中**：返回宿主的 `ReferenceInsert`，`source` 为 `discussion-draft`，`ref` 为草稿 id，`label` 为草稿标题，`appearance` 为 `file`，`clipboardText` 为 `/plan:<id>`。宿主把触发片段原地换成引用芯片并补空格，之后可以继续输入。芯片由宿主保存与恢复。
 - **点击芯片**：来源的 `openReference` 调用右侧边栏的 `openTab('discussion-plan', { params: { draftId } })` 打开对应草稿；正有未保存批注时沿用宿主的未保存输入守卫。
-- **发送与复制**：发送时宿主对每个芯片调用来源的 `codec.serialize`，返回 `讨论草稿《标题》（id：d-xxxx）`；标题取自最近一次拉取的草稿目录，没有标题时用 `讨论草稿（id：d-xxxx）`。复制或持久化时的文本是 `/plan:d-xxxx`。
+- **发送与复制**：发送时宿主对每个芯片调用来源的 `codec.serialize`，按当前界面语言返回 `讨论草稿《标题》（id：d-xxxx）` 或 `Discussion draft “标题” (id: d-xxxx)`；标题取自最近一次拉取的草稿目录，没有标题时使用对应语言的无标题格式。复制或持久化时的文本是 `/plan:d-xxxx`。
 - **直接回车**：菜单打开时回车选中高亮的候选。菜单已关闭时，宿主把以 `/` 开头的整行交给各来源的 `matchEnter`：这一行恰好是 `/plan:<完整 id>`，或与唯一一份草稿的标题完全一致（不区分大小写）时，来源认领这一行并返回“已处理”，等输入状态回到可编辑后，用宿主的 `insertReference` 把行首片段换成芯片，不发送；找不到或对应多份时在输入框里提示并保留原输入。输入已经改动（修订号变化）时不再插入。
 - **工具栏按钮**：点击工具栏的“在会话中引用本草稿”会在当前会话的输入框上调用 `focus()` 与 `addReferences`，在光标处插入与 `/plan:`、拖拽完全相同的引用芯片。输入框正在发送、属于不可续的子代理会话等不能插入时会拒绝，并在讨论区底部提示，不改变输入框内容。
 - **边界**：触发字符只能是 `/` 或 `@`；`plan:` 是本插件在 query 里约定的前缀，不是宿主命令。只输入 `/plan` 未输入冒号时，宿主的“规划 plan”命令仍在“指令”分组排在最前，默认高亮的是它，直接回车会切换计划模式；要引用草稿，可用方向键或鼠标选择后面的“讨论草稿”条目，或直接输入 `/plan:` 过滤。本插件不认领整行裸 `/plan` 的回车。键入 `/plan:片段` 时片段里不能有空格，空格会结束当前候选；直接回车或整行粘贴时按完整标题匹配。已有命令芯片领起输入时，宿主抑制 `/` 菜单。
@@ -315,9 +319,9 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 
 ## 宿主依赖与降级
 
-- [package.json](../package.json) 声明包名 `@local/dsh-discussion-plan`、版本 `0.4.5`、`private: true`、MIT 许可证与图标。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。
-- Host 入口 [index.js](../index.js) 依赖 `tools` 服务。`webServer` 可用时挂载 HTTP 路由，`skills` 可用时注册技能，缺少对应服务时只是不挂载那一部分。
-- 客户端依赖 `slots`。右侧标签类型与内容槽通过 `ctx.inject(['sidebarRightTabs', 'sidebarRight'])` 等宿主服务就绪后注册；宿主不提供右侧边栏时跳过，服务重建时自动重新注册。自动打开依赖 `sidebarRight.openTab` 与 `sidebarRight.mounted`；服务不可用时打开失败，事件留在数据中等待重试。插件不依赖 better-sidebar 或上下文统计插件。
+- [package.json](../package.json) 声明包名 `dsh-discussion-and-plan`、版本 `0.5.0`、MIT 许可证与图标，`repository` 指向本仓库。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。
+- Host 入口 [index.js](../index.js) 依赖 `tools` 服务。`webServer` 可用时挂载 HTTP 路由，`skills` 可用时注册技能，缺少对应服务时只是不挂载那一部分。Host 侧通过 `ctx.get('settings').describe()` 读取 `locale` 命名空间的 `preference` 字段并监听 `settings/document-updated`；工具说明在语言实际变化后卸载旧定义并重新注册全部 `discussion_*` 工具，新定义从下一个模型步骤生效。技能提供者在同一事件后调用 `invalidate()` 使目录缓存失效。
+- 客户端依赖 `slots` 与 `locale`。右侧标签类型、内容槽与标题槽通过 `ctx.inject(['sidebarRightTabs', 'sidebarRight'])` 等宿主服务就绪后注册；宿主不提供右侧边栏时跳过，服务重建时自动重新注册。自动打开依赖 `sidebarRight.openTab` 与 `sidebarRight.mounted`；服务不可用时打开失败，事件留在数据中等待重试。插件不依赖 better-sidebar 或上下文统计插件。
 - 客户端在 `inputTriggers` 可用时注册 `/` 候选来源；在 `conversation.chat.markdown.fence` 槽声明后注册 `visualize` 围栏层；在 `conversation.input.overlay` 与 `shell.overlay` 槽注册拖拽探针与投放层。这些服务或槽不存在时只跳过对应功能。输入框的读写依赖宿主的 `sessions` 与 `conversation.input` 服务。可视化 iframe 依赖宿主页面允许 `sandbox="allow-scripts"` 的 `srcdoc`；当前 DSH 0.3.0-rc.4 的 Web 页面没有阻止它的内容安全策略。
 - 插件管理条目的名称、描述和详情文档来自 [locale/zh.json](../locale/zh.json) 与 [locale/en.json](../locale/en.json)。中文条目指向本文，英文条目指向 [DETAIL.md](DETAIL.md)。
 
@@ -332,11 +336,13 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 | [src/tools.js](../src/tools.js) | 5 个模型工具 |
 | [src/http.js](../src/http.js) | 浏览器数据接口 |
 | [src/visual.js](../src/visual.js) | 可视化文件的路径校验与读取 |
+| [src/language.js](../src/language.js) | Host 侧语言偏好读取与变化监听 |
 | [src/skills.js](../src/skills.js) | 内置技能提供者 |
 | [skills/discuss-and-plan/](../skills/discuss-and-plan/SKILL.md) | 技能正文、frontmatter 与 8 份参考指南 |
 | [client.js](../client.js) | Web 客户端：Markdown 与可视化渲染、输入框草稿引用与拖拽、批注定位、轮询枢纽、右侧标签、会话面板区与样式 |
 | [locale/](../locale/zh.json) | 插件管理条目的中文与英文文案 |
-| [docs/](DETAIL.zh.md) | 详细文档的中英文版本 |
+| [docs/](DETAIL.zh.md) | 详细文档的中英文版本与 README 使用的界面截图 |
+| [screenshots.json](../screenshots.json) | 插件市场详情页展示的截图清单 |
 | [test/](../test/host.test.mjs) | 自动化测试 |
 | [CHANGELOG.zh.md](../CHANGELOG.zh.md) | 更新日志 |
 
@@ -346,7 +352,8 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 - 草稿拖到输入框时插入在输入框当前光标处，不是鼠标松手的位置；要把这两种位置合在一起，需要 DSH 的输入框提供按坐标插入引用芯片的接口。`/plan:` 使用 `/` 触发器加本插件约定的 `plan:` 前缀，不是宿主命令；键入过滤时片段不能含空格。
 - 可视化文件只从工作区的 `.dsh/discussion/visuals/` 读取，大小上限 1 MB；片段必须自包含，不能引用外部脚本、样式或图片。iframe 里的主题更新通过 `postMessage` 推送，只覆盖明暗切换时会重新读取计算样式的范围。
 - 批注浮卡依赖鼠标悬停；触屏、键盘和读屏用户可通过角标按钮（聚焦打开、Enter 进入操作）、草稿 id 右侧工具栏的“文档级批注”入口和批注总览完成查看、编辑与解决。原生划选文字后到选区浮条之间没有专用快捷键或焦点迁移，需要经过正文中的角标；批注总览有焦点循环，浮卡与新建/编辑浮层本身不设焦点陷阱。
-- 界面文案只有简体中文；内置技能及其参考指南只有中文。
+- 界面、工具说明与技能列表描述只提供中文和英文；中文宿主语言使用简体中文，其它语言回退英文。Host 侧只读取持久化的界面语言偏好：从未明确设置过时，宿主可能按浏览器语言显示中文界面，而工具说明与技能描述回退英文。
+- Host 侧的工具说明与技能描述比界面晚一次设置写入，从下一个模型步骤或下一次技能读取生效。`/` 菜单中的技能描述由官方客户端按会话缓存，可能保持旧语言，刷新页面、切换预设或重连后更新；已进入会话历史的旧语言技能正文不会被改写。
 - 界面通过约 900 毫秒的轮询刷新，不是推送；页面隐藏时不轮询。
 - 写操作的串行队列只在单个 Host 进程内有效。多个进程同时写同一工作区的数据文件时没有跨进程锁，后写者可能覆盖先写者的修改。
 - 数据文件损坏或版本不受支持时拒绝继续读写，需要人工修复或移走文件后重建。
@@ -360,10 +367,13 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 node --test test/*.test.mjs
 ```
 
+在受限的 Windows 沙箱中，Node 的测试进程隔离可能以 `spawn EPERM` 失败，此时使用单进程模式：`node --test --test-isolation=none test/*.test.mjs`。
+
 - [test/host.test.mjs](../test/host.test.mjs)：草稿与批注规则、文档级批注、批注编辑/解决/撤销、旧数据归一、自动打开事件、草稿解析、文件持久化、串行写入、工作区隔离与工具面。
 - [test/http.test.mjs](../test/http.test.mjs)：HTTP 路由、批注编辑/解决/撤销、文档级批注、同源校验与错误返回；可视化文件的相对路径校验、草稿与共享目录读取、越界、非 `.html`、超大文件与缺失文件的处理。
-- [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id、Markdown 解析、批注定位、`plainFromBlocks` 与批注切片、浮层定位、相对时间、草稿搜索筛选、角标合并、右侧标签在宿主服务晚到时的注册；`/plan:` 候选与回车识别、引用数据与给模型的引用文本、拖拽数据、可视化路径、`visualize` 围栏渲染与沙箱文档、候选来源的注册与回调。
+- [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id、Markdown 解析、批注定位、`plainFromBlocks` 与批注切片、浮层定位、相对时间（中英文）、草稿搜索筛选、角标合并、右侧标签在宿主服务晚到时的注册与语言切换；`/plan:` 候选与回车识别、引用数据与中英文引用文本、拖拽数据、可视化路径、`visualize` 围栏渲染与沙箱文档、候选来源的注册与回调、中英字典键集合与错误文案本地化。
 - [test/skills.test.mjs](../test/skills.test.mjs)：技能注册、参考文档完整性、包声明、图标与本地化详情路径。
+- [test/i18n.test.mjs](../test/i18n.test.mjs)：语言偏好解析与回退、工具说明中英文对照与语言变化的重新注册、技能列表描述的语言选择与目录失效，以及未设置偏好时的英文回退。
 
 界面交互在开发时另外用真实 React 组件、jsdom 和真实数据服务做过一轮挂载验证（选中文字→浮条→编辑器→保存、悬停浮卡、编辑、解决与撤销、文档级批注、批注总览、草稿列表页、模型自动打开与会话面板手动切换的未保存输入守卫、引用失效转文档级批注、重复文字无法唯一定位时拒绝保存并转文档级批注、已有批注草稿首次挂载与切换后立即显示角标、编辑已有批注时角标不可操作且输入不丢）。该验证不计入仓库内的自动化测试。真实 DSH 窗口里的视觉、排版、滚动与指针行为仍需要在安装后的宿主中手动确认。
 - 版本 0.3.0 新增的输入框候选、拖拽与可视化尚未在真实 DSH 窗口内手动验收：需确认 `/plan:` 菜单中的草稿分组与键盘选择、拖拽投放层与光标处插入、`visualize` 卡片在讨论区和聊天消息里的渲染、主题跟随与沙箱隔离。

@@ -31,14 +31,58 @@ const {
   draftReference, draftReferenceText, beginDraftDrag, readDraftDrag,
   isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
   visualPathFromFence, visualizePathOfBlock, buildVisualDocument, sameWorkspacePath, VISUAL_CSP,
+  MESSAGES, messageText,
 } = plugin.__internal
 
+function createFakeLocale(initial = 'zh') {
+  const dictionaries = new Map()
+  const listeners = new Set()
+  let active = initial
+  let revision = 0
+  let current = { active, revision }
+  const translate = (ns, key, params) => {
+    const dicts = dictionaries.get(ns)
+    const language = active === 'zh' ? 'zh' : 'en'
+    const template = dicts?.[language]?.[key] ?? dicts?.en?.[key] ?? key
+    if (!params) return template
+    return template.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match))
+  }
+  const service = {
+    register(ns, dicts) {
+      dictionaries.set(ns, dicts)
+      revision += 1
+      current = { active, revision }
+      for (const listener of [...listeners]) listener()
+      return () => {
+        dictionaries.delete(ns)
+        revision += 1
+        current = { active, revision }
+        for (const listener of [...listeners]) listener()
+      }
+    },
+    bind(ns) { return (key, params) => translate(ns, key, params) },
+    getLocale() { return current },
+    getSnapshot() { return current },
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
+  }
+  return {
+    service,
+    dictionaries,
+    setLocale(next) {
+      active = next
+      revision += 1
+      current = { active, revision }
+      for (const listener of [...listeners]) listener()
+    },
+  }
+}
+
 test('客户端模块 id 与包名一致，且不引用 better-sidebar', () => {
-  assert.equal(capturedId, '@local/dsh-discussion-plan')
+  assert.equal(capturedId, 'dsh-discussion-and-plan')
   assert.equal(capturedId, idMatch[1])
   assert.equal(source.includes('betterSidebar'), false)
   assert.equal(source.includes('better-sidebar'), false)
-  assert.deepEqual(plugin.inject, ['slots'])
+  assert.deepEqual(plugin.inject, ['slots', 'locale'])
   assert.equal(typeof plugin.apply, 'function')
 })
 
@@ -129,6 +173,7 @@ test('右侧标签：等 sidebarRightTabs 与 sidebarRight 就绪后注册类型
   const services = {}
   const disposers = []
   const mounted = { getSnapshot: () => undefined, subscribe: () => () => {} }
+  const locale = createFakeLocale('zh')
 
   const scopeOf = get => ({
     get,
@@ -154,6 +199,7 @@ test('右侧标签：等 sidebarRightTabs 与 sidebarRight 就绪后注册类型
     for (const dispose of disposers.reverse()) dispose()
   })
 
+  services.locale = locale.service
   const ctx = scopeOf(name => services[name])
   ctx.inject = (deps, callback) => {
     pending.push({ deps, callback })
@@ -180,8 +226,19 @@ test('右侧标签：等 sidebarRightTabs 与 sidebarRight 就绪后注册类型
 
   assert.deepEqual(types.map(item => [item.id, item.kind, item.keepMounted]), [['discussion-plan', 'discussion-plan', true]])
   assert.equal(types[0].title(), '讨论区')
+  assert.equal(types[0].guide[0].title(), '讨论区')
   assert.ok(registrations.some(item => item.definition.name === 'sidebar.right.pane.tab'
     && item.definition.key === 'discussion-plan' && typeof item.component === 'function'))
+  const titleSlot = registrations.find(item => item.definition.name === 'sidebar.right.pane.tab.title')
+  assert.equal(titleSlot?.definition.key, 'discussion-plan')
+  assert.equal(titleSlot?.definition.locale, 'discussion-plan')
+  assert.equal(registrations.find(item => item.definition.name === 'sidebar.right.pane.tab')?.definition.locale, 'discussion-plan')
+  assert.equal(locale.dictionaries.get('discussion-plan').zh['annotation.save'], '保存批注')
+  assert.equal(locale.dictionaries.get('discussion-plan').en['annotation.save'], 'Save annotation')
+  locale.setLocale('en')
+  assert.equal(types[0].title(), 'Discussion area')
+  assert.equal(types[0].guide[0].title(), 'Discussion area')
+  assert.equal(types[0].guide[0].description(), 'Discussion drafts and annotations in the current workspace')
 })
 
 function textOf(node) {
@@ -294,6 +351,12 @@ test('formatRelativeTime：刚刚、分钟、小时、天与日期', () => {
   assert.equal(formatRelativeTime(new Date('2026-12-01T12:00:00+08:00').getTime(), now), '12月1日')
   assert.equal(formatRelativeTime(new Date('2025-12-01T12:00:00+08:00').getTime(), now), '2025年12月1日')
   assert.equal(formatRelativeTime(0, now), '')
+  assert.equal(formatRelativeTime(now - 1000, now, 'en'), 'just now')
+  assert.equal(formatRelativeTime(now - 5 * 60000, now, 'en'), '5 min ago')
+  assert.equal(formatRelativeTime(now - 3 * 3600000, now, 'en'), '3 h ago')
+  assert.equal(formatRelativeTime(now - 2 * 86400000, now, 'en'), '2 d ago')
+  assert.equal(formatRelativeTime(new Date('2026-12-01T12:00:00+08:00').getTime(), now, 'en'), '1 Dec')
+  assert.equal(formatRelativeTime(new Date('2025-12-01T12:00:00+08:00').getTime(), now, 'en'), '1 Dec 2025')
 })
 
 test('filterDrafts：标题与正文全文搜索、未解决筛选与会话筛选', () => {
@@ -466,6 +529,7 @@ test('/plan: 来源：注册为 / 触发来源，候选、选中、序列化与�
   const registered = []
   const disposers = []
   const mounted = { getSnapshot: () => undefined, subscribe: () => () => {} }
+  const locale = createFakeLocale('zh')
   const scopeOf = get => ({
     get,
     effect(fn) {
@@ -478,6 +542,7 @@ test('/plan: 来源：注册为 / 触发来源，候选、选中、序列化与�
       register() { return () => {} },
     },
   })
+  services.locale = locale.service
   const ctx = scopeOf(name => services[name])
   ctx.inject = (deps, callback) => { pending.push({ deps, callback }) }
   const provide = (name, value) => {
@@ -538,6 +603,12 @@ test('/plan: 来源：注册为 / 触发来源，候选、选中、序列化与�
   })
   assert.equal(plan.codec.clipboardText('d-bbb222'), '/plan:d-bbb222')
   assert.equal(await plan.codec.serialize('d-bbb222'), '讨论草稿《架构方案》（id：d-bbb222）')
+  locale.setLocale('en')
+  const englishCandidates = await plan.candidates(session, req('plan:'))
+  assert.equal(englishCandidates[0].section, 'Discussion drafts')
+  assert.match(englishCandidates[0].description, /Jan 1970/)
+  assert.equal(await plan.codec.serialize('d-bbb222'), 'Discussion draft “架构方案” (id: d-bbb222)')
+  locale.setLocale('zh')
   assert.equal(plan.openReference(session, { ref: 'd-bbb222' }), true)
   assert.deepEqual(opened.at(-1), { kind: 'discussion-plan', options: { params: { draftId: 'd-bbb222' } } })
 
@@ -577,10 +648,11 @@ test('批注工具栏与术语：工具栏位于头部信息行的草稿 id 右�
   assert.equal(source.includes('dsp-head-actions'), false)
   const toolbar = source.slice(source.indexOf('function renderToolbar()'), source.indexOf('function renderReaderHeader()'))
   assert.match(toolbar, /className: 'dsp-toolbar'/)
-  assert.match(toolbar, /'添加文档级批注', 'aria-label': '添加文档级批注'/)
-  assert.match(toolbar, /h\(Icon, \{ name: 'plus', size: 14 \}\), '文档级批注'\)/)
-  assert.match(toolbar, /h\(Icon, \{ name: 'chat', size: 14 \}\), '批注总览'/)
-  assert.match(toolbar, /h\(Icon, \{ name: 'link', size: 14 \}\), '在会话中引用本草稿'\)/)
+  assert.match(toolbar, /title: locked \? t\('annotation\.lockedHint'\) : t\('annotation\.addDocumentLevel'\)/)
+  assert.match(toolbar, /'aria-label': t\('annotation\.addDocumentLevel'\)/)
+  assert.match(toolbar, /h\(Icon, \{ name: 'plus', size: 14 \}\), t\('annotation\.documentLevel'\)\)/)
+  assert.match(toolbar, /h\(Icon, \{ name: 'chat', size: 14 \}\), t\('annotation\.overview'\)/)
+  assert.match(toolbar, /h\(Icon, \{ name: 'link', size: 14 \}\), t\('annotation\.citeDraft'\)/)
   assert.match(toolbar, /onClick: citeDraftInComposer/)
   const cite = source.slice(source.indexOf('function citeDraftInComposer()'), source.indexOf('function renderToolbar()'))
   assert.match(cite, /sessionInput\(sessionId\)/)
@@ -597,7 +669,7 @@ test('批注工具栏与术语：工具栏位于头部信息行的草稿 id 右�
   assert.match(source, /\.dsp-back:hover:not\(:disabled\) \{ background:var\(--dsw-alias-interactive-bg-hover\);[^}]*color:var\(--dsw-alias-brand-primary\); \}/)
   assert.equal(/:hover[^{]*\{[^}]*var\(--dsw-alias-bg-layer-2\)/.test(source), false)
   // 悬停标题的提示说明可以拖拽引用。
-  assert.match(source, /title: locked \? draft\.title : '可拖拽标题到会话输入框中引用本草稿'/)
+  assert.match(source, /title: locked \? draft\.title : t\('plan\.dragHintTitle'\)/)
   // 标题文本不另设自己的 title，否则悬停在文字上时显示的是草稿标题而不是拖拽提示。
   assert.match(source, /h\('span', \{ className: 'dsp-draft-heading-title' \}, draft\.title\)/)
   assert.equal(source.includes("className: 'dsp-draft-heading-title', title:"), false)
@@ -608,7 +680,7 @@ test('批注工具栏与术语：工具栏位于头部信息行的草稿 id 右�
   const header = source.slice(source.indexOf('function renderReaderHeader()'), source.indexOf('function renderReaderBody()'))
   // 草稿标题与“全部草稿”按钮同一行（.dsp-head-top），标题只渲染这一处。
   const headTop = header.slice(header.indexOf("className: 'dsp-head-top'"), header.indexOf("className: 'dsp-head-meta'"))
-  assert.match(headTop, /'全部草稿'/)
+  assert.match(headTop, /t\('action\.allDrafts'\)/)
   assert.match(headTop, /className: 'dsp-draft-heading'/)
   assert.equal(header.split("className: 'dsp-draft-heading'").length - 1, 1)
   assert.equal(/\.dsp-head-top \{[^}]*justify-content:space-between/.test(source), false)
@@ -617,4 +689,37 @@ test('批注工具栏与术语：工具栏位于头部信息行的草稿 id 右�
   assert.match(meta, /draft\.id\) : null,\s*renderToolbar\(\),/)
   assert.equal(source.includes("view === 'reader' ? renderToolbar() : null"), false)
   assert.match(source, /\.dsp-back \{[^}]*border:1px solid var\(--dsw-alias-border-l2\)/)
+})
+
+test('中英字典：键集合一致、英文值无中文、源码引用的文案键都有定义', () => {
+  const zh = MESSAGES.zh
+  const en = MESSAGES.en
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
+  for (const [key, value] of Object.entries(zh)) {
+    assert.equal(typeof value, 'string', key)
+    assert.notEqual(value.trim(), '', key)
+  }
+  for (const [key, value] of Object.entries(en)) {
+    assert.equal(typeof value, 'string', key)
+    assert.notEqual(value.trim(), '', key)
+    assert.doesNotMatch(value, /[\u4e00-\u9fff]/, key)
+  }
+  const referenced = new Set()
+  for (const match of source.matchAll(/\bt\('([^']+)'/g)) referenced.add(match[1])
+  for (const match of source.matchAll(/'((?:tab|section|action|plan|visual|session|annotation|error|reader|library|time)\.[A-Za-z]+)'/g)) referenced.add(match[1])
+  for (const key of referenced) assert.ok(key in zh, '缺少文案键：' + key)
+})
+
+test('messageText：已知错误码与文案描述按当前语言显示', () => {
+  const locale = createFakeLocale('zh')
+  locale.service.register('discussion-plan', MESSAGES)
+  const t = locale.service.bind('discussion-plan')
+  assert.equal(messageText({ code: 'DRAFT_NOT_FOUND' }, t), '找不到这份讨论草稿，可能已被更新，请刷新后重试。')
+  assert.equal(messageText({ key: 'annotation.added' }, t), '已添加批注')
+  assert.equal(messageText({ code: 'REQUEST_FAILED', status: 503 }, t), '讨论区请求失败（503）。')
+  locale.setLocale('en')
+  assert.equal(messageText({ code: 'DRAFT_NOT_FOUND' }, t), 'This discussion draft could not be found. It may have been updated; refresh and try again.')
+  assert.equal(messageText({ key: 'annotation.added' }, t), 'Annotation added')
+  assert.equal(messageText({ code: 'REQUEST_FAILED', status: 503 }, t), 'Discussion area request failed (503).')
+  assert.equal(messageText(null, t), '')
 })

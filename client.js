@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-discussion-plan',
+  id: 'dsh-discussion-and-plan',
   factory(require) {
     const React = require('react')
     const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } = React
@@ -16,6 +16,205 @@ window.__ModuleLoader__.load({
     const HOVER_CLOSE_MS = 220
     const TOAST_MS = 5000
     const FOCUS_MS = 1800
+    const LOCALE_NS = 'discussion-plan'
+
+    /* ------------------------------------------------------------------ text */
+
+    const TEXT = {
+      'tab.title': ['讨论区', 'Discussion area'],
+      'tab.guide.title': ['讨论区', 'Discussion area'],
+      'tab.guide.description': ['当前工作区的讨论草稿与批注', 'Discussion drafts and annotations in the current workspace'],
+      'section.drafts': ['讨论草稿', 'Discussion drafts'],
+
+      'action.cancel': ['取消', 'Cancel'],
+      'action.save': ['保存', 'Save'],
+      'action.saving': ['保存中…', 'Saving…'],
+      'action.retry': ['重试', 'Retry'],
+      'action.edit': ['编辑', 'Edit'],
+      'action.resolve': ['解决', 'Resolve'],
+      'action.resolving': ['处理中…', 'Resolving…'],
+      'action.locate': ['定位', 'Locate'],
+      'action.undo': ['撤销', 'Undo'],
+      'action.undoing': ['恢复中…', 'Restoring…'],
+      'action.close': ['关闭', 'Close'],
+      'action.expand': ['展开', 'Expand'],
+      'action.collapse': ['收起', 'Collapse'],
+      'action.clearSearch': ['清除搜索', 'Clear search'],
+      'action.showAll': ['显示全部', 'Show all'],
+      'action.backToDraft': ['返回正文', 'Back to draft'],
+      'action.allDrafts': ['全部草稿', 'All drafts'],
+
+      'plan.section': ['讨论草稿', 'Discussion drafts'],
+      'plan.unresolvedCount': ['{count} 条未解决批注', 'Open annotations: {count}'],
+      'plan.draftRef': ['讨论草稿《{title}》（id：{id}）', 'Discussion draft “{title}” (id: {id})'],
+      'plan.draftRefUntitled': ['讨论草稿（id：{id}）', 'Discussion draft (id: {id})'],
+      'plan.cantInsert': ['当前输入框暂时不能插入引用。', 'References cannot be inserted into this composer right now.'],
+      'plan.noComposer': ['找不到当前会话的输入框，无法插入引用。', 'The composer for the current session could not be found, so the reference could not be inserted.'],
+      'plan.onlyCurrentWorkspace': ['只能引用当前工作区的草稿。', 'Only drafts from the current workspace can be referenced.'],
+      'plan.insertFailed': ['未能插入草稿引用。', 'The draft reference could not be inserted.'],
+      'plan.workspaceCheckFailed': ['未能校验草稿所在的工作区，请稍后重试。', 'The draft’s workspace could not be verified. Please try again later.'],
+      'plan.listUnavailable': ['暂时读不到草稿列表，未发送。', 'The draft list could not be loaded, so nothing was sent.'],
+      'plan.needQuery': ['请在 /plan: 后面写草稿 id 或标题。', 'Type a draft id or title after /plan:'],
+      'plan.notFound': ['找不到讨论草稿「{needle}」。', 'No discussion draft matches “{needle}”.'],
+      'plan.ambiguous': ['有多份草稿的标题是「{needle}」，请从候选列表中选择。', 'Several drafts are titled “{needle}”. Choose one from the candidate list.'],
+      'plan.dropHint': ['松手插入草稿引用', 'Release to insert the draft reference'],
+      'plan.dragHintPanel': ['拖到输入框可插入这份草稿的引用', 'Drag to the composer to insert a reference to this draft'],
+      'plan.dragHintTitle': ['可拖拽标题到会话输入框中引用本草稿', 'Drag the title to the session composer to reference this draft'],
+      'plan.openDraftTitle': ['打开讨论草稿《{title}》', 'Open discussion draft “{title}”'],
+      'plan.libraryCardHint': ['点击打开；拖到输入框可插入这份草稿的引用', 'Click to open; drag to the composer to insert a reference'],
+
+      'visual.frameTitle': ['可视化：{path}', 'Visualisation: {path}'],
+      'visual.loadFailed': ['可视化加载失败。', 'The visualisation could not be loaded.'],
+      'visual.loading': ['正在载入可视化…', 'Loading visualisation…'],
+
+      'session.expandRemaining': ['展开其余 {count} 份', 'Show remaining: {count}'],
+      'session.unresolvedTitle': ['{count} 条未解决批注', 'Open annotations: {count}'],
+
+      'annotation.button': ['批注', 'Annotate'],
+      'annotation.toolbarAria': ['批注工具', 'Annotation tools'],
+      'annotation.actionsAria': ['批注操作', 'Annotation actions'],
+      'annotation.documentLevel': ['文档级批注', 'Document-level annotation'],
+      'annotation.wholeDraft': ['针对整份草稿', 'On the whole draft'],
+      'annotation.addDocumentLevel': ['添加文档级批注', 'Add a document-level annotation'],
+      'annotation.lockedHint': ['先保存或取消当前批注', 'Save or cancel the current annotation first'],
+      'annotation.overview': ['批注总览', 'Annotation overview'],
+      'annotation.overviewTitle': ['批注', 'Annotations'],
+      'annotation.closeOverview': ['关闭批注总览', 'Close annotation overview'],
+      'annotation.viewAll': ['查看全部批注', 'View all annotations'],
+      'annotation.viewAllWithCount': ['查看全部批注，{count} 条未解决', 'View all annotations; open: {count}'],
+      'annotation.viewing': ['查看批注', 'View annotation'],
+      'annotation.viewGroup': ['查看这处 {count} 条批注', 'View the {count} annotations here'],
+      'annotation.citeDraft': ['在会话中引用本草稿', 'Reference this draft in chat'],
+      'annotation.editorAriaText': ['添加文字批注', 'Add a text annotation'],
+      'annotation.editorAriaAdd': ['添加批注', 'Add an annotation'],
+      'annotation.placeholderText': ['写下你的批注…', 'Write your annotation…'],
+      'annotation.placeholderDocument': ['写下针对整份草稿的批注…', 'Write an annotation on the whole draft…'],
+      'annotation.placeholderEdit': ['修改批注内容…', 'Edit the annotation…'],
+      'annotation.inputAria': ['批注内容', 'Annotation text'],
+      'annotation.editAria': ['编辑批注内容', 'Edit annotation text'],
+      'annotation.save': ['保存批注', 'Save annotation'],
+      'annotation.convertToDocument': ['存为文档级批注', 'Save as document-level annotation'],
+      'annotation.noteLabel': ['处理说明', 'Resolution note'],
+      'annotation.sourceChanged': ['原文已变更', 'Source text changed'],
+      'annotation.unlocatedGroup': ['未定位原文', 'Unlocated source'],
+      'annotation.noneOpen': ['没有未解决的批注。', 'No unresolved annotations.'],
+      'annotation.emptyTitle': ['还没有批注', 'No annotations yet'],
+      'annotation.emptyHint': ['选中正文里的一段文字写批注，或点击草稿 id 右侧工具栏里的“文档级批注”写一条针对整份草稿的批注。', 'Select some text in the draft to annotate it, or use “Document-level annotation” in the toolbar beside the draft id to comment on the whole draft.'],
+      'annotation.summary': ['{open} 条未解决 · {resolved} 条已解决', 'Unresolved: {open} · Resolved: {resolved}'],
+      'annotation.resolvedToggle': ['已解决 {count} 条', 'Resolved: {count}'],
+      'annotation.added': ['已添加批注', 'Annotation added'],
+      'annotation.addedDocument': ['已添加文档级批注', 'Document-level annotation added'],
+      'annotation.updated': ['批注已更新', 'Annotation updated'],
+      'annotation.resolved': ['已解决一条批注', 'Annotation resolved'],
+      'annotation.restored': ['已恢复批注', 'Annotation restored'],
+      'annotation.selectionTooLong': ['选区过长（最多 {max} 字）', 'Selection too long (maximum {max} characters)'],
+      'annotation.annotateSelection': ['为选中的 {count} 字添加批注', 'Annotate selection ({count} characters)'],
+
+      'error.commentEmpty': ['先写一点批注内容。', 'Write some annotation text first.'],
+      'error.commentTooLong': ['批注内容不能超过 {max} 个字符。', 'Annotation text cannot be longer than {max} characters.'],
+      'error.editEmpty': ['批注内容不能为空。', 'Annotation text cannot be empty.'],
+      'error.anchorLost': ['正文刚被更新，引用文字已找不到。', 'The draft was just updated, so the quoted text can no longer be found.'],
+      'error.anchorLostConvert': ['正文刚被更新，引用文字已找不到。可以存为文档级批注，或取消后重新选择。', 'The draft was just updated, so the quoted text can no longer be found. You can save it as a document-level annotation, or cancel and select the text again.'],
+      'error.anchorAmbiguous': ['这段文字在正文中出现多次且前后文相同，保存后无法唯一定位。请扩大选区，或存为文档级批注。', 'This text appears more than once with the same surrounding text, so the annotation could not be located uniquely after saving. Select a longer passage, or save it as a document-level annotation.'],
+      'error.requestFailed': ['讨论区请求失败（{status}）。', 'Discussion area request failed ({status}).'],
+      'error.generic': ['讨论区暂时无法完成请求，请稍后重试。', 'The discussion area could not complete the request. Please try again later.'],
+      'error.invalidInput': ['输入内容不合法或不完整。', 'The input is invalid or incomplete.'],
+      'error.draftNotFound': ['找不到这份讨论草稿，可能已被更新，请刷新后重试。', 'This discussion draft could not be found. It may have been updated; refresh and try again.'],
+      'error.commentNotFound': ['找不到这条批注，可能已被更新，请刷新后再试。', 'This annotation could not be found. It may have been updated; refresh and try again.'],
+      'error.commentResolved': ['这条批注已经解决，不能再编辑。', 'This annotation has already been resolved and can no longer be edited.'],
+      'error.noDrafts': ['这个工作区还没有讨论草稿。', 'This workspace has no discussion drafts yet.'],
+      'error.ambiguousRef': ['有多份匹配的草稿，请打开草稿后重试。', 'Several drafts match. Open the draft again and retry.'],
+      'error.workspaceUnresolved': ['无法确定当前会话所在的工作区。', 'The workspace for this session could not be determined.'],
+      'error.storeCorrupt': ['讨论区数据文件已损坏或版本不受支持，原文件保持不动。', 'The discussion data file is damaged or its version is not supported; the original file was left unchanged.'],
+      'error.storeTooLarge': ['讨论区数据过大，本次未保存。', 'The discussion data is too large; this change was not saved.'],
+      'error.idExhausted': ['无法生成新的唯一标识，请重试。', 'Could not generate a new unique id. Please try again.'],
+      'error.visualNotFound': ['找不到这个可视化文件。', 'This visualisation file could not be found.'],
+      'error.visualTooLarge': ['可视化文件过大，无法载入。', 'The visualisation file is too large to load.'],
+      'error.forbidden': ['请求被拒绝。', 'The request was rejected.'],
+      'error.notFound': ['没有这个讨论区接口。', 'This discussion endpoint does not exist.'],
+
+      'reader.viewAllDraftsTitleLocked': ['先保存或取消当前批注，再查看全部草稿', 'Save or cancel the current annotation before viewing all drafts'],
+      'reader.viewAllDraftsTitle': ['查看全部 {count} 份草稿', 'View all drafts ({count})'],
+      'reader.copyIdTitle': ['复制草稿 id', 'Copy draft id'],
+      'reader.copyFailedTitle': ['复制失败，请稍后重试', 'Copy failed. Please try again later.'],
+      'reader.copied': ['已复制', 'Copied'],
+      'reader.copyFailed': ['复制失败', 'Copy failed'],
+      'reader.blockedUser': ['打开《{title}》会丢弃未保存的批注', 'Opening “{title}” will discard unsaved annotations'],
+      'reader.blockedAuto': ['《{title}》有更新', '“{title}” has an update'],
+      'reader.stayHere': ['留在这里', 'Stay here'],
+      'reader.discardAndView': ['丢弃并查看', 'Discard and view'],
+      'reader.otherDraft': ['另一份草稿', 'Another draft'],
+      'reader.errorTitle': ['讨论区暂时读不出来', 'The discussion area could not be loaded'],
+      'reader.errorFallback': ['请稍后重试。', 'Please try again later.'],
+      'reader.loading': ['正在载入讨论区…', 'Loading the discussion area…'],
+      'reader.emptyTitle': ['这个工作区还没有讨论草稿', 'This workspace has no discussion drafts yet'],
+      'reader.emptyHint': ['在对话里使用「讨论与计划」技能开始聊，草稿会自动出现在这里，并随每轮修改实时更新。', 'Start a discussion with the “discuss-and-plan” skill in chat, and drafts will appear here automatically and update as each round changes them.'],
+      'reader.refreshWarn': ['暂时无法刷新，稍后会自动重试。', 'Refreshing is not possible right now; it will retry automatically.'],
+      'reader.emptyBody': ['这份草稿还没有正文。', 'This draft has no content yet.'],
+
+      'library.title': ['讨论区 · {count} 份草稿', 'Discussion area · Drafts: {count}'],
+      'library.filterAll': ['全部', 'All'],
+      'library.filterOpen': ['有未解决批注', 'Open annotations'],
+      'library.filterSession': ['本会话', 'This session'],
+      'library.emptyWorkspace': ['这个工作区还没有草稿。', 'This workspace has no drafts yet.'],
+      'library.emptySearch': ['没有匹配「{query}」的草稿', 'No drafts match “{query}”'],
+      'library.emptyOpen': ['没有带未解决批注的草稿', 'No drafts with unresolved annotations'],
+      'library.emptySession': ['这个会话还没有涉及草稿', 'This session has not been involved with any drafts yet'],
+      'library.searchPlaceholder': ['搜索标题或正文…', 'Search titles and bodies…'],
+      'library.searchAria': ['搜索草稿', 'Search drafts'],
+      'library.filterAria': ['筛选草稿', 'Filter drafts'],
+      'library.noBody': ['暂无正文', 'No content yet'],
+
+      'time.justNow': ['刚刚', 'just now'],
+      'time.minutesAgo': ['{count} 分钟前', '{count} min ago'],
+      'time.hoursAgo': ['{count} 小时前', '{count} h ago'],
+      'time.daysAgo': ['{count} 天前', '{count} d ago'],
+    }
+
+    const MESSAGES = {
+      zh: Object.fromEntries(Object.entries(TEXT).map(([key, value]) => [key, value[0]])),
+      en: Object.fromEntries(Object.entries(TEXT).map(([key, value]) => [key, value[1]])),
+    }
+
+    const ERROR_MESSAGE_KEYS = {
+      REQUEST_FAILED: 'error.requestFailed',
+      INVALID_INPUT: 'error.invalidInput',
+      DRAFT_NOT_FOUND: 'error.draftNotFound',
+      COMMENT_NOT_FOUND: 'error.commentNotFound',
+      COMMENT_RESOLVED: 'error.commentResolved',
+      NO_DRAFTS: 'error.noDrafts',
+      AMBIGUOUS_REF: 'error.ambiguousRef',
+      WORKSPACE_UNRESOLVED: 'error.workspaceUnresolved',
+      STORE_CORRUPT: 'error.storeCorrupt',
+      STORE_TOO_LARGE: 'error.storeTooLarge',
+      ID_EXHAUSTED: 'error.idExhausted',
+      INTERNAL_ERROR: 'error.generic',
+      VISUAL_NOT_FOUND: 'error.visualNotFound',
+      VISUAL_TOO_LARGE: 'error.visualTooLarge',
+      FORBIDDEN: 'error.forbidden',
+      NOT_FOUND: 'error.notFound',
+    }
+
+    function fillTemplate(template, params) {
+      if (!params) return template
+      return template.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match))
+    }
+
+    function literal(key, params, language = 'zh') {
+      const entry = TEXT[key]
+      if (!entry) return key
+      return fillTemplate(entry[language === 'en' ? 1 : 0], params)
+    }
+
+    /** 本地文案与宿主返回的错误都按当前语言显示；已知错误码不透传服务端的中文字符串。 */
+    function messageText(value, t) {
+      if (value === null || value === undefined || value === '') return ''
+      if (typeof value === 'string') return value
+      if (typeof value.key === 'string') return t(value.key, value.params)
+      const key = typeof value.code === 'string' ? ERROR_MESSAGE_KEYS[value.code] : undefined
+      if (key !== undefined) return t(key, { status: value.status ?? '' })
+      return t('error.generic')
+    }
 
     /* ------------------------------------------------------------------ icons */
 
@@ -103,18 +302,20 @@ window.__ModuleLoader__.load({
       return h(Icon, { name: 'chat', size })
     }
 
-    function planCandidate(draft) {
+    function planCandidate(draft, t = null, language = 'zh') {
+      const text = t ?? ((key, params) => literal(key, params, language))
       const count = openCount(draft)
       const parts = []
-      if (draft.updatedAt > 0) parts.push(formatRelativeTime(draft.updatedAt))
-      if (count > 0) parts.push(`${count} 条未解决批注`)
-      return { name: draft.id, label: draft.title, description: parts.join(' · '), value: draft.id, section: '讨论草稿', icon: PlanIcon }
+      if (draft.updatedAt > 0) parts.push(formatRelativeTime(draft.updatedAt, Date.now(), language))
+      if (count > 0) parts.push(text('plan.unresolvedCount', { count }))
+      return { name: draft.id, label: draft.title, description: parts.join(' · '), value: draft.id, section: text('plan.section'), icon: PlanIcon }
     }
 
     /** 发送时给模型看的草稿引用文本。 */
-    function draftReferenceText(title, id) {
+    function draftReferenceText(title, id, t = null) {
+      const tri = t ?? ((key, params) => literal(key, params, 'zh'))
       const text = typeof title === 'string' ? title.trim() : ''
-      return text === '' ? `讨论草稿（id：${id}）` : `讨论草稿《${text}》（id：${id}）`
+      return text === '' ? tri('plan.draftRefUntitled', { id }) : tri('plan.draftRef', { title: text, id })
     }
 
     /**
@@ -645,25 +846,30 @@ window.__ModuleLoader__.load({
 
     /* --------------------------------------------------------------- utilities */
 
-    function formatTime(ms) {
+    function formatTime(ms, language = 'zh') {
       if (typeof ms !== 'number' || ms <= 0) return ''
       try {
-        return new Date(ms).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+        return new Date(ms).toLocaleString(language === 'en' ? 'en-GB' : 'zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
       } catch {
         return ''
       }
     }
 
-    function formatRelativeTime(ms, now = Date.now()) {
+    function formatRelativeTime(ms, now = Date.now(), language = 'zh') {
       if (typeof ms !== 'number' || ms <= 0) return ''
       const diff = Math.max(0, now - ms)
-      if (diff < 60000) return '刚刚'
-      if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
-      if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
-      if (diff < 7 * 86400000) return `${Math.floor(diff / 86400000)} 天前`
+      if (diff < 60000) return literal('time.justNow', null, language)
+      if (diff < 3600000) return literal('time.minutesAgo', { count: Math.floor(diff / 60000) }, language)
+      if (diff < 86400000) return literal('time.hoursAgo', { count: Math.floor(diff / 3600000) }, language)
+      if (diff < 7 * 86400000) return literal('time.daysAgo', { count: Math.floor(diff / 86400000) }, language)
       try {
         const date = new Date(ms)
         const sameYear = date.getFullYear() === new Date(now).getFullYear()
+        if (language === 'en') {
+          return new Intl.DateTimeFormat('en-GB', {
+            day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }),
+          }).format(date)
+        }
         return `${sameYear ? '' : date.getFullYear() + '年'}${date.getMonth() + 1}月${date.getDate()}日`
       } catch {
         return ''
@@ -757,8 +963,8 @@ window.__ModuleLoader__.load({
         payload = null
       }
       if (!response.ok || payload === null || payload.ok !== true) {
-        const error = new Error(payload?.error?.message ?? `讨论区请求失败（${response.status}）。`)
-        error.code = payload?.error?.code ?? null
+        const error = new Error(payload?.error?.message ?? '')
+        error.code = payload?.error?.code ?? 'REQUEST_FAILED'
         error.status = response.status
         throw error
       }
@@ -977,7 +1183,7 @@ window.__ModuleLoader__.load({
           applyState(target, data)
         } catch (error) {
           if (entry === target && mounted === target.sessionId) {
-            target.error = error instanceof Error ? error.message : String(error)
+            target.error = error
             target.snapshot = {
               status: target.state === null ? 'error' : 'ready',
               state: target.state,
@@ -1341,31 +1547,31 @@ window.__ModuleLoader__.load({
       }, children)
     }
 
-    function CommentItem({ comment, locatable, resolved, resolving, busy, onLocate, onEdit, onResolve }) {
+    function CommentItem({ comment, locatable, resolved, resolving, busy, onLocate, onEdit, onResolve, t, lang }) {
       const documentLevel = isDocumentComment(comment)
       return h('div', { className: 'dsp-item' + (resolved ? ' dsp-item-resolved' : '') },
         documentLevel
-          ? h('div', { className: 'dsp-item-doc' }, h('span', { className: 'dsp-tag' }, '文档级批注'))
+          ? h('div', { className: 'dsp-item-doc' }, h('span', { className: 'dsp-tag' }, t('annotation.documentLevel')))
           : h('div', { className: 'dsp-quote' }, comment.quote),
         h('div', { className: 'dsp-comment-body' }, comment.body),
         resolved && typeof comment.note === 'string' && comment.note !== ''
-          ? h('div', { className: 'dsp-note' }, h('span', { className: 'dsp-note-label' }, '处理说明'), h('span', null, comment.note))
+          ? h('div', { className: 'dsp-note' }, h('span', { className: 'dsp-note-label' }, t('annotation.noteLabel')), h('span', null, comment.note))
           : null,
         !documentLevel && locatable === false
-          ? h('div', { className: 'dsp-stale dsp-item-stale' }, h(Icon, { name: 'warning', size: 12 }), '原文已变更')
+          ? h('div', { className: 'dsp-stale dsp-item-stale' }, h(Icon, { name: 'warning', size: 12 }), t('annotation.sourceChanged'))
           : null,
         h('div', { className: 'dsp-item-meta' },
-          h('span', { title: formatTime(comment.createdAt) }, formatRelativeTime(comment.createdAt)),
+          h('span', { title: formatTime(comment.createdAt, lang) }, formatRelativeTime(comment.createdAt, Date.now(), lang)),
           h('span', { className: 'dsp-item-actions' },
             locatable !== false && !documentLevel
-              ? h('button', { type: 'button', className: 'dsp-icon-action', onClick: onLocate }, '定位')
+              ? h('button', { type: 'button', className: 'dsp-icon-action', onClick: onLocate }, t('action.locate'))
               : null,
             !resolved
-              ? h('button', { type: 'button', className: 'dsp-icon-action', onClick: onEdit }, h(Icon, { name: 'edit', size: 12 }), '编辑')
+              ? h('button', { type: 'button', className: 'dsp-icon-action', onClick: onEdit }, h(Icon, { name: 'edit', size: 12 }), t('action.edit'))
               : null,
             !resolved
               ? h('button', { type: 'button', className: 'dsp-icon-action dsp-icon-action-accent', disabled: busy === true, onClick: onResolve },
-                h(Icon, { name: 'check', size: 12 }), resolving ? '处理中…' : '解决')
+                h(Icon, { name: 'check', size: 12 }), resolving ? t('action.resolving') : t('action.resolve'))
               : null,
           ),
         ),
@@ -1383,7 +1589,7 @@ window.__ModuleLoader__.load({
      * 草稿拖到输入框：文档级跟踪拖拽生命周期，找出可接收的输入框并显示投放层；
      * 松手后让输入框恢复光标，再用公开的 addReferences 插入引用芯片。
      */
-    function createDraftDrop(catalog, inputOf) {
+    function createDraftDrop(catalog, inputOf, t) {
       const composers = new Map()
       const listeners = new Set()
       let snapshot = null
@@ -1472,23 +1678,23 @@ window.__ModuleLoader__.load({
         if (!input) return
         if (typeof input.focus === 'function') input.focus()
         if (input.canInsertReferences?.() !== true) {
-          input.notify?.('error', '当前输入框暂时不能插入引用。')
+          input.notify?.('error', t('plan.cantInsert'))
           return
         }
         catalog.load(sessionId, { force: true }).then(state => {
           const draft = (state?.drafts ?? []).find(item => item.id === current.id)
           const workspace = state?.workspace?.path ?? ''
           if (!draft || (current.workspace !== '' && workspace !== '' && !sameWorkspacePath(workspace, current.workspace))) {
-            input.notify?.('error', '只能引用当前工作区的草稿。')
+            input.notify?.('error', t('plan.onlyCurrentWorkspace'))
             return
           }
           if (input.canInsertReferences?.() !== true) {
-            input.notify?.('error', '当前输入框暂时不能插入引用。')
+            input.notify?.('error', t('plan.cantInsert'))
             return
           }
-          if (!input.addReferences([draftReference(draft)])) input.notify?.('error', '未能插入草稿引用。')
+          if (!input.addReferences([draftReference(draft)])) input.notify?.('error', t('plan.insertFailed'))
         }).catch(() => {
-          input.notify?.('error', '未能校验草稿所在的工作区，请稍后重试。')
+          input.notify?.('error', t('plan.workspaceCheckFailed'))
         })
       }
 
@@ -1505,15 +1711,30 @@ window.__ModuleLoader__.load({
     /* ---------------------------------------------------------------- plugin */
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'locale'],
       __internal: {
         parseBlocks, parseInline, locateQuote, formatTime, formatRelativeTime,
         plainFromBlocks, renderBlocks, placeFloating, filterDrafts, groupAnchors, draftPlainText, openCount,
         draftReference, draftReferenceText, beginDraftDrag, readDraftDrag,
         isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
         visualPathFromFence, visualizePathOfBlock, buildVisualDocument, readVisualTheme, sameWorkspacePath, VISUAL_CSP,
+        MESSAGES, messageText,
       },
       apply(ctx) {
+        const locale = typeof ctx.get === 'function' ? ctx.get('locale') : undefined
+        ctx.effect(() => locale.register(LOCALE_NS, MESSAGES), 'discussion-plan: locale dictionaries')
+        const t = locale.bind(LOCALE_NS)
+        const activeLanguage = () => {
+          const active = locale.getLocale?.().active
+          return typeof active === 'string' && /^zh(?:[-_]|$)/i.test(active) ? 'zh' : 'en'
+        }
+        function useLocale() {
+          const subscribe = useCallback(listener => locale.subscribe(listener), [])
+          const getSnapshot = useCallback(() => locale.getSnapshot(), [])
+          useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+          return activeLanguage()
+        }
+
         const hub = createHub(ctx)
         ctx.effect(() => {
           hub.start()
@@ -1573,7 +1794,7 @@ window.__ModuleLoader__.load({
               return []
             }
             if (req?.signal?.aborted) return []
-            return planCandidatesFrom(state?.drafts ?? [], req.query).map(planCandidate)
+            return planCandidatesFrom(state?.drafts ?? [], req.query).map(draft => planCandidate(draft, t, activeLanguage()))
           },
           onPick(pick) {
             const id = pick?.candidate?.value ?? pick?.candidate?.name
@@ -1583,7 +1804,7 @@ window.__ModuleLoader__.load({
           codec: {
             clipboardText: ref => '/' + PLAN_PREFIX + ref,
             async serialize(ref) {
-              return draftReferenceText(catalog.titleOf(ref), ref)
+              return draftReferenceText(catalog.titleOf(ref), ref, t)
             },
           },
           openReference(_session, reference) {
@@ -1598,18 +1819,18 @@ window.__ModuleLoader__.load({
             try {
               state = await catalog.load(session.sessionId, { force: true })
             } catch {
-              if (!signal?.aborted) notifyComposer(session.sessionId, 'error', '暂时读不到草稿列表，未发送。')
+              if (!signal?.aborted) notifyComposer(session.sessionId, 'error', t('plan.listUnavailable'))
               return 'handled'
             }
             if (signal?.aborted) return 'handled'
             const outcome = resolvePlanEnter(state?.drafts ?? [], trimmed)
             if (outcome === null) return 'handled'
             if (outcome.kind === 'none') {
-              notifyComposer(session.sessionId, 'error', outcome.needle === '' ? '请在 /plan: 后面写草稿 id 或标题。' : `找不到讨论草稿「${outcome.needle}」。`)
+              notifyComposer(session.sessionId, 'error', outcome.needle === '' ? t('plan.needQuery') : t('plan.notFound', { needle: outcome.needle }))
               return 'handled'
             }
             if (outcome.kind === 'ambiguous') {
-              notifyComposer(session.sessionId, 'error', `有多份草稿的标题是「${outcome.needle}」，请从候选列表中选择。`)
+              notifyComposer(session.sessionId, 'error', t('plan.ambiguous', { needle: outcome.needle }))
               return 'handled'
             }
             const input = sessionInput(session.sessionId)
@@ -1631,7 +1852,7 @@ window.__ModuleLoader__.load({
 
         /* ---------- 拖拽草稿到输入框 ---------- */
 
-        const draftDrop = createDraftDrop(catalog, sessionInput)
+        const draftDrop = createDraftDrop(catalog, sessionInput, t)
         ctx.effect(() => () => draftDrop.dispose(), 'discussion-plan: draft drop')
 
         /** 在输入框浮层里放一个隐藏探针，借它找到所在会话的输入框卡片并登记。 */
@@ -1646,6 +1867,7 @@ window.__ModuleLoader__.load({
 
         /** 拖动草稿时盖在可接收的输入框上的投放层；松手后由 draftDrop 插入引用。 */
         function DraftDropOverlay({ drop, useDocumentPortal }) {
+          useLocale()
           const Portal = useDocumentPortal()
           const snap = useSyncExternalStore(drop.subscribe, drop.getSnapshot, drop.getSnapshot)
           if (snap === null) return null
@@ -1669,7 +1891,7 @@ window.__ModuleLoader__.load({
               event.stopPropagation()
               drop.drop(target.sessionId)
             },
-          }, h(Icon, { name: 'chat', size: 16 }), '松手插入草稿引用')))
+          }, h(Icon, { name: 'chat', size: 16 }), t('plan.dropHint'))))
         }
 
         ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
@@ -1677,13 +1899,14 @@ window.__ModuleLoader__.load({
         }, ComposerDropProbe))
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-          name: 'shell.overlay', id: 'discussion-plan.drop-overlay', inject: () => ({ drop: draftDrop }),
+          name: 'shell.overlay', id: 'discussion-plan.drop-overlay', locale: LOCALE_NS, inject: () => ({ drop: draftDrop }),
         }, DraftDropOverlay))
 
         /* ---------- 内嵌 HTML：讨论区与聊天消息共用的卡片 ---------- */
 
         function VisualCard({ sessionId, draftId, path }) {
-          const [state, setState] = useState({ status: 'loading', path: '', html: '', error: '' })
+          useLocale()
+          const [state, setState] = useState({ status: 'loading', path: '', html: '', error: null })
           const [expanded, setExpanded] = useState(false)
           const [contentHeight, setContentHeight] = useState(null)
           const [reloadTick, setReloadTick] = useState(0)
@@ -1693,15 +1916,15 @@ window.__ModuleLoader__.load({
             let cancelled = false
             setContentHeight(null)
             setExpanded(false)
-            setState(current => (current.status === 'ready' && current.path === path ? current : { status: 'loading', path, html: '', error: '' }))
+            setState(current => (current.status === 'ready' && current.path === path ? current : { status: 'loading', path, html: '', error: null }))
             let query = 'visual?sessionId=' + encodeURIComponent(sessionId) + '&path=' + encodeURIComponent(path)
             if (typeof draftId === 'string' && draftId !== '') query += '&draftId=' + encodeURIComponent(draftId)
             request(query).then(value => {
               if (cancelled) return
-              setState({ status: 'ready', path, html: typeof value?.html === 'string' ? value.html : '', error: '' })
+              setState({ status: 'ready', path, html: typeof value?.html === 'string' ? value.html : '', error: null })
             }).catch(error => {
               if (cancelled) return
-              setState({ status: 'error', path, html: '', error: error instanceof Error ? error.message : String(error) })
+              setState({ status: 'error', path, html: '', error })
             })
             return () => { cancelled = true }
           }, [sessionId, draftId, path, reloadTick])
@@ -1763,19 +1986,19 @@ window.__ModuleLoader__.load({
               canExpand ? h('button', {
                 type: 'button', className: 'dsp-visual-toggle', 'aria-expanded': expanded,
                 onClick: () => setExpanded(value => !value),
-              }, expanded ? '收起' : '展开') : null,
+              }, expanded ? t('action.collapse') : t('action.expand')) : null,
             ),
             state.status === 'ready'
               ? h('iframe', {
-                ref: frameRef, className: 'dsp-visual-frame', title: `可视化：${path}`,
+                ref: frameRef, className: 'dsp-visual-frame', title: t('visual.frameTitle', { path }),
                 sandbox: 'allow-scripts', srcDoc: documentHtml, onLoad: pushTheme,
                 style: { height: frameHeight + 'px', maxHeight: expanded ? 'min(78vh, 1000px)' : '360px' },
               })
               : state.status === 'error'
                 ? h('div', { className: 'dsp-visual-state dsp-visual-error', role: 'status' },
-                  h(Icon, { name: 'warning', size: 14 }), h('span', { className: 'dsp-visual-error-text' }, state.error || '可视化加载失败。'),
-                  h('button', { type: 'button', className: 'dsp-linkbtn', onClick: () => setReloadTick(value => value + 1) }, '重试'))
-                : h('div', { className: 'dsp-visual-state', role: 'status' }, '正在载入可视化…'),
+                  h(Icon, { name: 'warning', size: 14 }), h('span', { className: 'dsp-visual-error-text' }, state.error ? messageText(state.error, t) : t('visual.loadFailed')),
+                  h('button', { type: 'button', className: 'dsp-linkbtn', onClick: () => setReloadTick(value => value + 1) }, t('action.retry')))
+                : h('div', { className: 'dsp-visual-state', role: 'status' }, t('visual.loading')),
           )
         }
 
@@ -1788,7 +2011,7 @@ window.__ModuleLoader__.load({
         }
 
         ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
-          name: 'conversation.chat.markdown.fence', key: VISUAL_FENCE, id: '@local/dsh-discussion-plan/fence/visualize',
+          name: 'conversation.chat.markdown.fence', key: VISUAL_FENCE, id: 'dsh-discussion-and-plan/fence/visualize', locale: LOCALE_NS,
         }, VisualizeFence))
 
         function useHubEntry(sessionId) {
@@ -1800,6 +2023,7 @@ window.__ModuleLoader__.load({
         /* ---------- 右上角会话面板：当前会话涉及的草稿 ---------- */
 
         function SessionDraftsSection({ sessionId, dismissOverlay }) {
+          useLocale()
           const entry = useHubEntry(sessionId)
           const [expanded, setExpanded] = useState(false)
           const state = entry.state
@@ -1815,12 +2039,12 @@ window.__ModuleLoader__.load({
                 const count = openCount(draft)
                 return h('div', {
                   key: draft.id, className: 'dsp-panel-row', 'data-session-panel-row': '',
-                  draggable: true, title: '拖到输入框可插入这份草稿的引用',
+                  draggable: true, title: t('plan.dragHintPanel'),
                   onDragStart: event => beginDraftDrag(event, draft, state.workspace?.path ?? ''),
                 },
                   h('button', {
                     type: 'button', className: 'dsp-panel-body', 'data-row-part': 'body',
-                    title: `打开讨论草稿《${draft.title}》`,
+                    title: t('plan.openDraftTitle', { title: draft.title }),
                     onClick: () => {
                       hub.openDraftInSidebar(draft.id)
                       if (typeof dismissOverlay === 'function') dismissOverlay()
@@ -1829,12 +2053,12 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'dsp-panel-icon', 'data-row-part': 'icon', 'aria-hidden': true }, h(Icon, { name: 'chat', size: 16 })),
                   h('span', { className: 'dsp-panel-title', 'data-row-part': 'content' }, draft.title),
                   ),
-                  count > 0 ? h('span', { className: 'dsp-panel-trailing', 'data-row-part': 'trailing', title: `${count} 条未解决批注` }, count) : null,
+                  count > 0 ? h('span', { className: 'dsp-panel-trailing', 'data-row-part': 'trailing', title: t('session.unresolvedTitle', { count }) }, count) : null,
                 )
               }),
               list.length > 5
                 ? h('button', { type: 'button', className: 'dsp-panel-more', onClick: () => setExpanded(value => !value) },
-                  expanded ? '收起' : `展开其余 ${list.length - 5} 份`)
+                  expanded ? t('action.collapse') : t('session.expandRemaining', { count: list.length - 5 }))
                 : null,
             ),
           )
@@ -1849,6 +2073,7 @@ window.__ModuleLoader__.load({
         /* ---------- 右侧边栏：讨论区标签 ---------- */
 
         function TabBody(props) {
+          const lang = useLocale()
           const sessionId = props.sessionId
           const info = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null
           const entry = useHubEntry(sessionId)
@@ -1870,12 +2095,12 @@ window.__ModuleLoader__.load({
           const [editor, setEditor] = useState(null)
           const [editorBody, setEditorBody] = useState('')
           const [editorSaving, setEditorSaving] = useState(false)
-          const [editorError, setEditorError] = useState('')
+          const [editorError, setEditorError] = useState(null)
           const [editorNeedsConvert, setEditorNeedsConvert] = useState(false)
           const [card, setCard] = useState(null)
           const [editBody, setEditBody] = useState('')
           const [editSaving, setEditSaving] = useState(false)
-          const [editError, setEditError] = useState('')
+          const [editError, setEditError] = useState(null)
           const [resolvingId, setResolvingId] = useState(null)
           const [undoBusy, setUndoBusy] = useState(false)
           const [toast, setToast] = useState(null)
@@ -2018,12 +2243,12 @@ window.__ModuleLoader__.load({
             setEditor(null)
             setEditorBody('')
             setEditorSaving(false)
-            setEditorError('')
+            setEditorError(null)
             setEditorNeedsConvert(false)
             setCard(null)
             setEditBody('')
             setEditSaving(false)
-            setEditError('')
+            setEditError(null)
             cardTriggerRef.current = null
             badgeFocusOpenedRef.current = null
             cardFocusPendingRef.current = false
@@ -2059,7 +2284,7 @@ window.__ModuleLoader__.load({
             setEditor(current => (current === editor ? next : current))
             // 正文变化后重新可唯一定位：解除之前“无法定位”的保存锁。
             setEditorNeedsConvert(false)
-            setEditorError('')
+            setEditorError(null)
           }, [contentKey, plain, draft?.id, editor])
 
           // 正文更新使浮卡里的批注全部失效，或正在编辑的批注被模型解决：收起并提示。
@@ -2071,8 +2296,8 @@ window.__ModuleLoader__.load({
                 editRequestRef.current += 1
                 setCard(current => (current ? { ...current, editId: null } : current))
                 setEditBody('')
-                setEditError('')
-                pushToast('这条批注已经解决，不能再编辑。', 3600, 'error')
+                setEditError(null)
+                pushToast({ key: 'error.commentResolved' }, 3600, 'error')
               }
               return
             }
@@ -2523,7 +2748,7 @@ window.__ModuleLoader__.load({
               start: selection.start, end: selection.end,
             })
             setEditorBody('')
-            setEditorError('')
+            setEditorError(null)
             setSelection(null)
             try { window.getSelection()?.removeAllRanges() } catch { /* ignore */ }
           }
@@ -2540,7 +2765,7 @@ window.__ModuleLoader__.load({
             setEditorNeedsConvert(false)
             setEditor({ kind: 'document', draftId: draft.id })
             setEditorBody('')
-            setEditorError('')
+            setEditorError(null)
             setEditorSaving(false)
           }
 
@@ -2548,7 +2773,7 @@ window.__ModuleLoader__.load({
             editorRequestRef.current += 1
             setEditor(null)
             setEditorBody('')
-            setEditorError('')
+            setEditorError(null)
             setEditorNeedsConvert(false)
             setEditorSaving(false)
             clearHighlight(HIGHLIGHT_EDIT)
@@ -2558,7 +2783,7 @@ window.__ModuleLoader__.load({
             if (editor === null || editorSaving) return
             editorRequestRef.current += 1
             setEditor(current => (current && current.kind === 'text' ? { kind: 'document', draftId: current.draftId } : current))
-            setEditorError('')
+            setEditorError(null)
             setEditorNeedsConvert(false)
             setEditorSaving(false)
             clearHighlight(HIGHLIGHT_EDIT)
@@ -2568,17 +2793,15 @@ window.__ModuleLoader__.load({
             if (!draft || editor === null || editorSaving || editorAnchorLost || editorNeedsConvert) return
             if (editor.draftId !== draft.id) return
             const body = editorBody.trim()
-            if (body === '') { setEditorError('先写一点批注内容。'); return }
-            if (body.length > MAX_BODY) { setEditorError(`批注内容不能超过 ${MAX_BODY} 个字符。`); return }
+            if (body === '') { setEditorError({ key: 'error.commentEmpty' }); return }
+            if (body.length > MAX_BODY) { setEditorError({ key: 'error.commentTooLong', params: { max: MAX_BODY } }); return }
             let payload
             if (editor.kind === 'text') {
               let anchor = editor
               const pos = locateQuote(plain, editor)
               if (!pos) {
                 setEditorNeedsConvert(true)
-                setEditorError(editor.contentKey !== contentKey
-                  ? '正文刚被更新，引用文字已找不到。可以存为文档级批注，或取消后重新选择。'
-                  : '这段文字在正文中出现多次且前后文相同，保存后无法唯一定位。请扩大选区，或存为文档级批注。')
+                setEditorError({ key: editor.contentKey !== contentKey ? 'error.anchorLostConvert' : 'error.anchorAmbiguous' })
                 return
               }
               if (editor.contentKey !== contentKey || pos.start !== editor.start || pos.end !== editor.end) {
@@ -2595,7 +2818,7 @@ window.__ModuleLoader__.load({
             const submitted = editor
             const requestId = ++editorRequestRef.current
             setEditorSaving(true)
-            setEditorError('')
+            setEditorError(null)
             setEditorNeedsConvert(false)
             try {
               const created = await hub.addComment(sessionId, payload)
@@ -2612,10 +2835,10 @@ window.__ModuleLoader__.load({
                 if (flashTimerRef.current !== null) clearTimeout(flashTimerRef.current)
                 flashTimerRef.current = setTimeout(() => { flashTimerRef.current = null; setFlashId(null) }, 1300)
               }
-              pushToast(wasText ? '已添加批注' : '已添加文档级批注', wasText ? 1800 : 2000)
+              pushToast({ key: wasText ? 'annotation.added' : 'annotation.addedDocument' }, wasText ? 1800 : 2000)
             } catch (error) {
               if (editorRequestRef.current !== requestId) return
-              setEditorError(error instanceof Error ? error.message : String(error))
+              setEditorError(error)
               setEditorSaving(false)
             }
           }
@@ -2631,7 +2854,7 @@ window.__ModuleLoader__.load({
               pinned: true, editId: comment.id,
             }))
             setEditBody(comment.body)
-            setEditError('')
+            setEditError(null)
             setEditSaving(false)
           }
 
@@ -2639,7 +2862,7 @@ window.__ModuleLoader__.load({
             editRequestRef.current += 1
             setCard(current => (current ? { ...current, editId: null } : current))
             setEditBody('')
-            setEditError('')
+            setEditError(null)
             setEditSaving(false)
           }
 
@@ -2648,12 +2871,12 @@ window.__ModuleLoader__.load({
             const comment = draft.comments.find(c => c.id === card.editId)
             if (!comment) { cancelEdit(); return }
             const body = editBody.trim()
-            if (body === '') { setEditError('批注内容不能为空。'); return }
-            if (body.length > MAX_BODY) { setEditError(`批注内容不能超过 ${MAX_BODY} 个字符。`); return }
+            if (body === '') { setEditError({ key: 'error.editEmpty' }); return }
+            if (body.length > MAX_BODY) { setEditError({ key: 'error.commentTooLong', params: { max: MAX_BODY } }); return }
             if (body === comment.body) { cancelEdit(); return }
             const requestId = ++editRequestRef.current
             setEditSaving(true)
-            setEditError('')
+            setEditError(null)
             try {
               await hub.editComment(sessionId, { draftId: draft.id, commentId: comment.id, body })
               if (editRequestRef.current !== requestId) return
@@ -2661,15 +2884,15 @@ window.__ModuleLoader__.load({
               setCard(current => (current ? { ...current, editId: null } : current))
               setEditBody('')
               setEditSaving(false)
-              pushToast('批注已更新', 1800)
+              pushToast({ key: 'annotation.updated' }, 1800)
             } catch (error) {
               if (editRequestRef.current !== requestId) return
               if (error.code === 'COMMENT_RESOLVED' || error.code === 'COMMENT_NOT_FOUND') {
                 cancelEdit()
                 void hub.refresh()
-                pushToast(error.message, 3600, 'error')
+                pushToast(error, 3600, 'error')
               } else {
-                setEditError(error instanceof Error ? error.message : String(error))
+                setEditError(error)
                 setEditSaving(false)
               }
             }
@@ -2688,9 +2911,9 @@ window.__ModuleLoader__.load({
                 if (rest.length === current.ids.length) return current
                 return rest.length > 0 ? { ...current, ids: rest } : null
               })
-              pushToast('已解决一条批注', TOAST_MS, 'ok', { draftId, commentId: comment.id })
+              pushToast({ key: 'annotation.resolved' }, TOAST_MS, 'ok', { draftId, commentId: comment.id })
             } catch (error) {
-              pushToast(error instanceof Error ? error.message : String(error), 4000, 'error')
+              pushToast(error, 4000, 'error')
             } finally {
               setResolvingId(null)
             }
@@ -2702,9 +2925,9 @@ window.__ModuleLoader__.load({
             setUndoBusy(true)
             try {
               await hub.reopenComment(sessionId, undo)
-              pushToast('已恢复批注', 1800)
+              pushToast({ key: 'annotation.restored' }, 1800)
             } catch (error) {
-              pushToast(error instanceof Error ? error.message : String(error), 4000, 'error')
+              pushToast(error, 4000, 'error')
             } finally {
               setUndoBusy(false)
             }
@@ -2794,7 +3017,7 @@ window.__ModuleLoader__.load({
             copyTimerRef.current = setTimeout(() => { copyTimerRef.current = null; setCopied(null) }, 1500)
           }
 
-          const blockedTitle = blockedOpen && draft ? (drafts.find(d => d.id === blockedOpen.draftId)?.title ?? '另一份草稿') : ''
+          const blockedTitle = blockedOpen && draft ? (drafts.find(d => d.id === blockedOpen.draftId)?.title ?? t('reader.otherDraft')) : ''
 
           /* ------------------------------------------------------------ 渲染：头部与正文 */
 
@@ -2803,38 +3026,38 @@ window.__ModuleLoader__.load({
             if (!draft) return
             const input = sessionInput(sessionId)
             if (!input) {
-              pushToast('找不到当前会话的输入框，无法插入引用。', 3600, 'error')
+              pushToast({ key: 'plan.noComposer' }, 3600, 'error')
               return
             }
             if (input.canInsertReferences?.() !== true) {
-              pushToast('当前输入框暂时不能插入引用。', 3600, 'error')
+              pushToast({ key: 'plan.cantInsert' }, 3600, 'error')
               return
             }
             if (typeof input.focus === 'function') input.focus()
-            if (!input.addReferences([draftReference(draft)])) pushToast('未能插入草稿引用。', 3600, 'error')
+            if (!input.addReferences([draftReference(draft)])) pushToast({ key: 'plan.insertFailed' }, 3600, 'error')
           }
 
           /** 头部信息行里、草稿 id 右侧的批注工具栏：随吸顶头部固定，不随正文滚动。 */
           function renderToolbar() {
             if (!draft) return null
             const locked = editingLocked
-            return h('div', { className: 'dsp-toolbar', role: 'toolbar', 'aria-label': '批注工具' },
+            return h('div', { className: 'dsp-toolbar', role: 'toolbar', 'aria-label': t('annotation.toolbarAria') },
               h('button', {
                 type: 'button', className: 'dsp-toolbtn', disabled: locked,
-                title: locked ? '先保存或取消当前批注' : '添加文档级批注', 'aria-label': '添加文档级批注',
+                title: locked ? t('annotation.lockedHint') : t('annotation.addDocumentLevel'), 'aria-label': t('annotation.addDocumentLevel'),
                 onClick: openDocComposer,
-              }, h(Icon, { name: 'plus', size: 14 }), '文档级批注'),
+              }, h(Icon, { name: 'plus', size: 14 }), t('annotation.documentLevel')),
               h('button', {
                 type: 'button', ref: overviewTriggerRef, className: 'dsp-toolbtn', disabled: locked,
-                title: '查看全部批注', 'aria-haspopup': 'dialog',
-                'aria-label': `查看全部批注，${openComments.length} 条未解决`,
+                title: t('annotation.viewAll'), 'aria-haspopup': 'dialog',
+                'aria-label': t('annotation.viewAllWithCount', { count: openComments.length }),
                 onClick: openOverview,
-              }, h(Icon, { name: 'chat', size: 14 }), '批注总览',
+              }, h(Icon, { name: 'chat', size: 14 }), t('annotation.overview'),
               openComments.length > 0 ? h('span', { className: 'dsp-toolbtn-count' }, String(openComments.length)) : null),
               h('button', {
-                type: 'button', className: 'dsp-toolbtn', title: '在会话中引用本草稿', 'aria-label': '在会话中引用本草稿',
+                type: 'button', className: 'dsp-toolbtn', title: t('annotation.citeDraft'), 'aria-label': t('annotation.citeDraft'),
                 onClick: citeDraftInComposer,
-              }, h(Icon, { name: 'link', size: 14 }), '在会话中引用本草稿'),
+              }, h(Icon, { name: 'link', size: 14 }), t('annotation.citeDraft')),
             )
           }
 
@@ -2846,13 +3069,13 @@ window.__ModuleLoader__.load({
                 draft && drafts.length > 0
                   ? h('button', {
                     type: 'button', className: 'dsp-back', disabled: locked,
-                    title: locked ? '先保存或取消当前批注，再查看全部草稿' : `查看全部 ${drafts.length} 份草稿`,
+                    title: locked ? t('reader.viewAllDraftsTitleLocked') : t('reader.viewAllDraftsTitle', { count: drafts.length }),
                     onClick: openLibrary,
-                  }, h(Icon, { name: 'list', size: 15 }), '全部草稿')
-                  : h('div', { className: 'dsp-brand' }, h(Icon, { name: 'chat', size: 18 }), h('span', { className: 'dsp-switcher-title' }, '讨论区')),
+                  }, h(Icon, { name: 'list', size: 15 }), t('action.allDrafts'))
+                  : h('div', { className: 'dsp-brand' }, h(Icon, { name: 'chat', size: 18 }), h('span', { className: 'dsp-switcher-title' }, t('tab.title'))),
                 draft ? h('div', {
                   className: 'dsp-draft-heading', draggable: !locked,
-                  title: locked ? draft.title : '可拖拽标题到会话输入框中引用本草稿',
+                  title: locked ? draft.title : t('plan.dragHintTitle'),
                   onDragStart: event => { if (!locked) beginDraftDrag(event, draft, workspacePath) },
                 },
                   h('span', { className: 'dsp-draft-heading-grip', 'aria-hidden': true }, h(Icon, { name: 'grip', size: 16 })),
@@ -2863,17 +3086,17 @@ window.__ModuleLoader__.load({
                 state.workspace?.title ? h('span', { className: 'dsp-workspace', title: state.workspace.path ?? '' }, state.workspace.title) : null,
                 draft ? h('button', {
                   type: 'button', className: 'dsp-id-btn' + (copied === 'fail' ? ' dsp-id-fail' : ''),
-                  title: copied === 'fail' ? '复制失败，请稍后重试' : '复制草稿 id',
+                  title: copied === 'fail' ? t('reader.copyFailedTitle') : t('reader.copyIdTitle'),
                   onClick: () => void copyId(),
-                }, copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : draft.id) : null,
+                }, copied === 'ok' ? t('reader.copied') : copied === 'fail' ? t('reader.copyFailed') : draft.id) : null,
                 renderToolbar(),
               ) : null,
               blockedOpen ? h('div', { className: 'dsp-banner' },
-                h('span', { className: 'dsp-banner-text', title: blockedOpen.kind === 'user' ? `打开《${blockedTitle}》会丢弃未保存的批注` : `《${blockedTitle}》有更新` },
-                  blockedOpen.kind === 'user' ? `打开《${blockedTitle}》会丢弃未保存的批注` : `《${blockedTitle}》有更新`),
+                h('span', { className: 'dsp-banner-text', title: blockedOpen.kind === 'user' ? t('reader.blockedUser', { title: blockedTitle }) : t('reader.blockedAuto', { title: blockedTitle }) },
+                  blockedOpen.kind === 'user' ? t('reader.blockedUser', { title: blockedTitle }) : t('reader.blockedAuto', { title: blockedTitle })),
                 h('div', { className: 'dsp-banner-actions' },
-                  blockedOpen.kind === 'user' ? h('button', { type: 'button', className: 'dsp-btn dsp-btn-sm', onClick: () => { hub.dismissBlocked() } }, '留在这里') : null,
-                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary dsp-btn-sm', onClick: () => { hub.confirmOpen() } }, '丢弃并查看'),
+                  blockedOpen.kind === 'user' ? h('button', { type: 'button', className: 'dsp-btn dsp-btn-sm', onClick: () => { hub.dismissBlocked() } }, t('reader.stayHere')) : null,
+                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary dsp-btn-sm', onClick: () => { hub.confirmOpen() } }, t('reader.discardAndView')),
                 )) : null,
             )
           }
@@ -2883,25 +3106,25 @@ window.__ModuleLoader__.load({
               if (entry.status === 'error') {
                 return h('div', { className: 'dsp-state' },
                   h('span', { className: 'dsp-empty-icon' }, h(Icon, { name: 'warning', size: 20 })),
-                  h('div', { className: 'dsp-empty-title' }, '讨论区暂时读不出来'),
-                  h('div', null, entry.error || '请稍后重试。'),
+                  h('div', { className: 'dsp-empty-title' }, t('reader.errorTitle')),
+                  h('div', null, entry.error ? messageText(entry.error, t) : t('reader.errorFallback')),
                   h('button', { type: 'button', className: 'dsp-btn', onClick: () => void hub.refresh() },
-                    h(Icon, { name: 'refresh', size: 13 }), '重试'),
+                    h(Icon, { name: 'refresh', size: 13 }), t('action.retry')),
                 )
               }
-              return h('div', { className: 'dsp-state' }, '正在载入讨论区…')
+              return h('div', { className: 'dsp-state' }, t('reader.loading'))
             }
             if (draft === null) {
               return h('div', { className: 'dsp-state' },
                 h('span', { className: 'dsp-empty-icon' }, h(Icon, { name: 'chat', size: 20 })),
-                h('div', { className: 'dsp-empty-title' }, '这个工作区还没有讨论草稿'),
-                h('div', null, '在对话里使用「讨论与计划」技能开始聊，草稿会自动出现在这里，并随每轮修改实时更新。'),
+                h('div', { className: 'dsp-empty-title' }, t('reader.emptyTitle')),
+                h('div', null, t('reader.emptyHint')),
               )
             }
             return h(React.Fragment, null,
-              entry.error ? h('div', { className: 'dsp-warn' }, '暂时无法刷新，稍后会自动重试。') : null,
+              entry.error ? h('div', { className: 'dsp-warn' }, t('reader.refreshWarn')) : null,
               h('div', { className: 'dsp-content-wrap', ref: wrapRef },
-                draft.content.trim() === '' ? h('div', { className: 'dsp-empty-body' }, '这份草稿还没有正文。') : null,
+                draft.content.trim() === '' ? h('div', { className: 'dsp-empty-body' }, t('reader.emptyBody')) : null,
                 h('div', {
                   className: 'dsp-content', ref: contentRef,
                   onPointerDown: handleContentPointerDown,
@@ -2914,7 +3137,7 @@ window.__ModuleLoader__.load({
                     key: group.ids.join(','),
                     type: 'button', className: 'dsp-badge', style: { left: group.x + 'px', top: group.y + 'px' },
                     disabled: editingLocked,
-                    'aria-label': group.ids.length > 1 ? `查看这处 ${group.ids.length} 条批注` : '查看批注',
+                    'aria-label': group.ids.length > 1 ? t('annotation.viewGroup', { count: group.ids.length }) : t('annotation.viewing'),
                     'aria-expanded': card && card.pinned && card.ids.join(',') === group.ids.join(',') ? 'true' : undefined,
                     onPointerDown: () => { badgePointerDownRef.current = true },
                     onPointerEnter: () => scheduleOpen(group.ids),
@@ -2932,8 +3155,8 @@ window.__ModuleLoader__.load({
 
           function renderLibraryHeader() {
             return h('div', { className: 'dsp-head dsp-library-head', ref: headerRef },
-              h('button', { type: 'button', className: 'dsp-back', onClick: backToReader }, h(Icon, { name: 'left', size: 16 }), '返回正文'),
-              h('span', { className: 'dsp-library-title' }, `讨论区 · ${drafts.length} 份草稿`)
+              h('button', { type: 'button', className: 'dsp-back', onClick: backToReader }, h(Icon, { name: 'left', size: 16 }), t('action.backToDraft')),
+              h('span', { className: 'dsp-library-title' }, t('library.title', { count: drafts.length }))
             )
           }
 
@@ -2944,19 +3167,19 @@ window.__ModuleLoader__.load({
               session: drafts.filter(d => sessionSet.has(d.id)).length,
             }
             const list = filterDrafts(drafts, { query: libraryQuery, filter: libraryFilter, sessionDraftIds: sessionSet })
-            const chips = [['all', '全部'], ['open', '有未解决批注'], ['session', '本会话']]
+            const chips = [['all', t('library.filterAll')], ['open', t('library.filterOpen')], ['session', t('library.filterSession')]]
             let emptyNode = null
             if (list.length === 0) {
               if (drafts.length === 0) {
-                emptyNode = h('div', { className: 'dsp-no-comments' }, '这个工作区还没有草稿。')
+                emptyNode = h('div', { className: 'dsp-no-comments' }, t('library.emptyWorkspace'))
               } else if (libraryQuery.trim() !== '') {
                 emptyNode = h('div', { className: 'dsp-state dsp-library-empty' },
-                  h('div', { className: 'dsp-empty-title' }, `没有匹配「${libraryQuery.trim()}」的草稿`),
-                  h('button', { type: 'button', className: 'dsp-btn', onClick: () => setLibraryQuery('') }, '清除搜索'))
+                  h('div', { className: 'dsp-empty-title' }, t('library.emptySearch', { query: libraryQuery.trim() })),
+                  h('button', { type: 'button', className: 'dsp-btn', onClick: () => setLibraryQuery('') }, t('action.clearSearch')))
               } else {
                 emptyNode = h('div', { className: 'dsp-state dsp-library-empty' },
-                  h('div', { className: 'dsp-empty-title' }, libraryFilter === 'open' ? '没有带未解决批注的草稿' : '这个会话还没有涉及草稿'),
-                  h('button', { type: 'button', className: 'dsp-btn', onClick: () => setLibraryFilter('all') }, '显示全部'))
+                  h('div', { className: 'dsp-empty-title' }, libraryFilter === 'open' ? t('library.emptyOpen') : t('library.emptySession')),
+                  h('button', { type: 'button', className: 'dsp-btn', onClick: () => setLibraryFilter('all') }, t('action.showAll')))
               }
             }
             return h('div', { className: 'dsp-library' },
@@ -2964,12 +3187,12 @@ window.__ModuleLoader__.load({
                 h(Icon, { name: 'search', size: 14 }),
                 h('input', {
                   type: 'text', className: 'dsp-search-input', value: libraryQuery,
-                  placeholder: '搜索标题或正文…', 'aria-label': '搜索草稿',
+                  placeholder: t('library.searchPlaceholder'), 'aria-label': t('library.searchAria'),
                   onChange: event => setLibraryQuery(event.target.value),
                 }),
-                libraryQuery !== '' ? h('button', { type: 'button', className: 'dsp-search-clear', 'aria-label': '清除搜索', title: '清除搜索', onClick: () => setLibraryQuery('') }, h(Icon, { name: 'close', size: 13 })) : null,
+                libraryQuery !== '' ? h('button', { type: 'button', className: 'dsp-search-clear', 'aria-label': t('action.clearSearch'), title: t('action.clearSearch'), onClick: () => setLibraryQuery('') }, h(Icon, { name: 'close', size: 13 })) : null,
               ),
-              h('div', { className: 'dsp-filters', role: 'group', 'aria-label': '筛选草稿' },
+              h('div', { className: 'dsp-filters', role: 'group', 'aria-label': t('library.filterAria') },
                 chips.map(([key, label]) => h('button', {
                   key, type: 'button', className: 'dsp-chip', 'aria-pressed': libraryFilter === key,
                   onClick: () => setLibraryFilter(key),
@@ -2984,15 +3207,15 @@ window.__ModuleLoader__.load({
                     key: item.id, type: 'button', className: 'dsp-draft' + (current ? ' dsp-draft-current' : ''),
                     'aria-current': current ? 'true' : undefined,
                     draggable: true,
-                    title: '点击打开；拖到输入框可插入这份草稿的引用',
+                    title: t('plan.libraryCardHint'),
                     onDragStart: event => beginDraftDrag(event, item, state.workspace?.path ?? ''),
                     onClick: () => openFromLibrary(item.id),
                   },
                   h('div', { className: 'dsp-draft-title', title: item.title }, item.title),
-                  h('div', { className: 'dsp-draft-summary' }, summary === '' ? '暂无正文' : summary),
+                  h('div', { className: 'dsp-draft-summary' }, summary === '' ? t('library.noBody') : summary),
                   h('div', { className: 'dsp-draft-meta' },
-                    item.updatedAt > 0 ? h('span', { title: formatTime(item.updatedAt) }, formatRelativeTime(item.updatedAt)) : null,
-                    count > 0 ? h('span', { className: 'dsp-draft-badge', title: `${count} 条未解决批注` }, h(Icon, { name: 'chat', size: 11 }), String(count)) : null,
+                    item.updatedAt > 0 ? h('span', { title: formatTime(item.updatedAt, lang) }, formatRelativeTime(item.updatedAt, Date.now(), lang)) : null,
+                    count > 0 ? h('span', { className: 'dsp-draft-badge', title: t('plan.unresolvedCount', { count }) }, h(Icon, { name: 'chat', size: 11 }), String(count)) : null,
                     h('span', { className: 'dsp-draft-go', 'aria-hidden': true }, h(Icon, { name: 'right', size: 14 })),
                   ))
                 }),
@@ -3008,13 +3231,13 @@ window.__ModuleLoader__.load({
             return h(Floating, {
               rootRef, headerRef, getAnchor: visibleSelectionRect, prefer: 'above',
               version: `bar|${selection.draftId}|${selection.start}|${selection.end}|${contentKey}|${blockedOpen ? blockedOpen.seq : ''}`,
-              className: 'dsp-selbar', role: 'toolbar', 'aria-label': '批注操作',
+              className: 'dsp-selbar', role: 'toolbar', 'aria-label': t('annotation.actionsAria'),
             }, h('button', {
               type: 'button', className: 'dsp-btn dsp-btn-primary', disabled: tooLong,
-              title: tooLong ? `选区过长（最多 ${MAX_QUOTE} 字）` : `为选中的 ${selection.count} 字添加批注`,
+              title: tooLong ? t('annotation.selectionTooLong', { max: MAX_QUOTE }) : t('annotation.annotateSelection', { count: selection.count }),
               onPointerDown: event => event.preventDefault(),
               onClick: openEditorFromSelection,
-            }, h(Icon, { name: 'chat', size: 13 }), tooLong ? `选区过长（最多 ${MAX_QUOTE} 字）` : '批注'))
+            }, h(Icon, { name: 'chat', size: 13 }), tooLong ? t('annotation.selectionTooLong', { max: MAX_QUOTE }) : t('annotation.button')))
           }
 
           function renderEditor() {
@@ -3023,23 +3246,23 @@ window.__ModuleLoader__.load({
             const length = editorBody.length
             const over = length > MAX_BODY
             const canSave = !editorSaving && editorBody.trim() !== '' && !over && !editorAnchorLost && !editorNeedsConvert
-            const convertHint = editorAnchorLost ? '正文刚被更新，引用文字已找不到。' : (editorNeedsConvert ? editorError : '')
+            const convertHint = editorAnchorLost ? t('error.anchorLost') : (editorNeedsConvert ? messageText(editorError, t) : '')
             return h(Floating, {
               rootRef, headerRef, getAnchor: editorAnchorRect, prefer: isText ? 'above' : 'below',
               version: `editor|${editor.kind}|${editor.draftId}|${editor.contentKey ?? ''}|${editor.quote ?? ''}|${editor.before ?? ''}|${editor.after ?? ''}|${contentKey}|${blockedOpen ? blockedOpen.seq : ''}`,
-              className: 'dsp-editor-float', role: 'dialog', 'aria-label': isText ? '添加文字批注' : '添加批注',
+              className: 'dsp-editor-float', role: 'dialog', 'aria-label': isText ? t('annotation.editorAriaText') : t('annotation.editorAriaAdd'),
             }, h('div', { className: 'dsp-editor-card', 'data-dsp-editor': '' },
               isText
                 ? h('div', { className: 'dsp-quote', title: editor.quote }, editor.quote)
-                : h('div', { className: 'dsp-editor-kind' }, h('span', { className: 'dsp-tag' }, '文档级批注'), h('span', null, '针对整份草稿')),
+                : h('div', { className: 'dsp-editor-kind' }, h('span', { className: 'dsp-tag' }, t('annotation.documentLevel')), h('span', null, t('annotation.wholeDraft'))),
               convertHint !== '' ? h('div', { className: 'dsp-editor-error', role: 'alert' },
                 h(Icon, { name: 'warning', size: 12 }),
                 h('span', null, convertHint),
-                h('button', { type: 'button', className: 'dsp-linkbtn', onClick: convertEditorToDocument }, '存为文档级批注')) : null,
+                h('button', { type: 'button', className: 'dsp-linkbtn', onClick: convertEditorToDocument }, t('annotation.convertToDocument'))) : null,
               h('textarea', {
                 className: 'dsp-textarea', autoFocus: true, value: editorBody,
-                placeholder: isText ? '写下你的批注…' : '写下针对整份草稿的批注…', 'aria-label': '批注内容',
-                'aria-invalid': convertHint !== '' || (editorError !== '' && convertHint === '') ? 'true' : undefined,
+                placeholder: isText ? t('annotation.placeholderText') : t('annotation.placeholderDocument'), 'aria-label': t('annotation.inputAria'),
+                'aria-invalid': convertHint !== '' || editorError !== null ? 'true' : undefined,
                 onChange: event => setEditorBody(event.target.value),
                 onKeyDown: event => {
                   if (event.nativeEvent?.isComposing || event.keyCode === 229) return
@@ -3049,12 +3272,12 @@ window.__ModuleLoader__.load({
                   }
                 },
               }),
-              editorError !== '' && convertHint === '' ? h('div', { className: 'dsp-error-text', role: 'alert' }, editorError) : null,
+              editorError !== null && convertHint === '' ? h('div', { className: 'dsp-error-text', role: 'alert' }, messageText(editorError, t)) : null,
               h('div', { className: 'dsp-editor-foot' },
                 h('span', { className: 'dsp-count' + (over ? ' dsp-count-over' : '') }, `${length}/${MAX_BODY}`),
                 h('div', { className: 'dsp-editor-actions' },
-                  h('button', { type: 'button', className: 'dsp-btn', disabled: editorSaving, onClick: closeEditor }, '取消'),
-                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary', disabled: !canSave, onClick: () => void submitEditor() }, editorSaving ? '保存中…' : '保存批注'),
+                  h('button', { type: 'button', className: 'dsp-btn', disabled: editorSaving, onClick: closeEditor }, t('action.cancel')),
+                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary', disabled: !canSave, onClick: () => void submitEditor() }, editorSaving ? t('action.saving') : t('annotation.save')),
                 ),
               ),
             ))
@@ -3066,12 +3289,12 @@ window.__ModuleLoader__.load({
             const canSave = !editSaving && editBody.trim() !== '' && !over
             return h(React.Fragment, null,
               isDocumentComment(comment)
-                ? h('div', { className: 'dsp-editor-kind' }, h('span', { className: 'dsp-tag' }, '文档级批注'), h('span', null, '针对整份草稿'))
+                ? h('div', { className: 'dsp-editor-kind' }, h('span', { className: 'dsp-tag' }, t('annotation.documentLevel')), h('span', null, t('annotation.wholeDraft')))
                 : h('div', { className: 'dsp-quote', title: comment.quote }, comment.quote),
               h('textarea', {
                 className: 'dsp-textarea', autoFocus: true, value: editBody,
-                placeholder: '修改批注内容…', 'aria-label': '编辑批注内容',
-                'aria-invalid': editError !== '' ? 'true' : undefined,
+                placeholder: t('annotation.placeholderEdit'), 'aria-label': t('annotation.editAria'),
+                'aria-invalid': editError !== null ? 'true' : undefined,
                 onChange: event => setEditBody(event.target.value),
                 onKeyDown: event => {
                   if (event.nativeEvent?.isComposing || event.keyCode === 229) return
@@ -3081,12 +3304,12 @@ window.__ModuleLoader__.load({
                   }
                 },
               }),
-              editError !== '' ? h('div', { className: 'dsp-error-text', role: 'alert' }, editError) : null,
+              editError !== null ? h('div', { className: 'dsp-error-text', role: 'alert' }, messageText(editError, t)) : null,
               h('div', { className: 'dsp-editor-foot' },
                 h('span', { className: 'dsp-count' + (over ? ' dsp-count-over' : '') }, `${length}/${MAX_BODY}`),
                 h('div', { className: 'dsp-editor-actions' },
-                  h('button', { type: 'button', className: 'dsp-btn', disabled: editSaving, onClick: cancelEdit }, '取消'),
-                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary', disabled: !canSave, onClick: () => void saveEdit() }, editSaving ? '保存中…' : '保存'),
+                  h('button', { type: 'button', className: 'dsp-btn', disabled: editSaving, onClick: cancelEdit }, t('action.cancel')),
+                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary', disabled: !canSave, onClick: () => void saveEdit() }, editSaving ? t('action.saving') : t('action.save')),
                 ),
               ),
             )
@@ -3099,7 +3322,7 @@ window.__ModuleLoader__.load({
             return h(Floating, {
               rootRef, headerRef, getAnchor: cardAnchorRect, prefer: 'below',
               version: `card|${card.ids.join(',')}|${card.pinned ? 1 : 0}|${card.editId ?? ''}|${contentKey}|${signature}|${blockedOpen ? blockedOpen.seq : ''}`,
-              className: 'dsp-card-float', role: 'dialog', 'aria-label': '批注',
+              className: 'dsp-card-float', role: 'dialog', 'aria-label': t('annotation.overviewTitle'),
               onPointerEnter: () => { cancelHover(); cancelClose() }, onPointerLeave: scheduleClose,
             }, h('div', { className: 'dsp-card' },
               editing ? renderEditForm(editingComment) : cardComments.map(comment => {
@@ -3107,18 +3330,18 @@ window.__ModuleLoader__.load({
                 const locatable = documentLevel ? null : locateQuote(plain, comment) !== null
                 return h('div', { key: comment.id, className: 'dsp-card-item' },
                   documentLevel
-                    ? h('div', { className: 'dsp-item-doc' }, h('span', { className: 'dsp-tag' }, '文档级批注'))
+                    ? h('div', { className: 'dsp-item-doc' }, h('span', { className: 'dsp-tag' }, t('annotation.documentLevel')))
                     : h('div', { className: 'dsp-quote', title: comment.quote }, comment.quote),
                   h('div', { className: 'dsp-comment-body' }, comment.body),
-                  !documentLevel && !locatable ? h('div', { className: 'dsp-stale dsp-item-stale' }, h(Icon, { name: 'warning', size: 12 }), '原文已变更') : null,
+                  !documentLevel && !locatable ? h('div', { className: 'dsp-stale dsp-item-stale' }, h(Icon, { name: 'warning', size: 12 }), t('annotation.sourceChanged')) : null,
                   h('div', { className: 'dsp-meta' },
-                    h('span', { title: formatTime(comment.createdAt) }, formatRelativeTime(comment.createdAt)),
+                    h('span', { title: formatTime(comment.createdAt, lang) }, formatRelativeTime(comment.createdAt, Date.now(), lang)),
                     h('span', { className: 'dsp-meta-actions' },
-                      h('button', { type: 'button', className: 'dsp-icon-action', onClick: () => startEdit(comment) }, h(Icon, { name: 'edit', size: 12 }), '编辑'),
+                      h('button', { type: 'button', className: 'dsp-icon-action', onClick: () => startEdit(comment) }, h(Icon, { name: 'edit', size: 12 }), t('action.edit')),
                       h('button', {
                         type: 'button', className: 'dsp-icon-action dsp-icon-action-accent',
                         disabled: resolvingId !== null, onClick: () => void resolveOne(comment),
-                      }, h(Icon, { name: 'check', size: 12 }), resolvingId === comment.id ? '处理中…' : '解决'),
+                      }, h(Icon, { name: 'check', size: 12 }), resolvingId === comment.id ? t('action.resolving') : t('action.resolve')),
                     ),
                   ),
                 )
@@ -3147,38 +3370,39 @@ window.__ModuleLoader__.load({
               onLocate: () => locateFromOverview(comment),
               onEdit: () => editFromOverview(comment),
               onResolve: () => void resolveOne(comment),
+              t, lang,
             })
-            return h('div', { className: 'dsp-overview', role: 'dialog', 'aria-modal': 'true', 'aria-label': '批注总览' },
+            return h('div', { className: 'dsp-overview', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('annotation.overview') },
               h('div', { className: 'dsp-overview-head' },
-                h('div', { className: 'dsp-overview-title' }, h(Icon, { name: 'chat', size: 16 }), h('span', null, '批注')),
+                h('div', { className: 'dsp-overview-title' }, h(Icon, { name: 'chat', size: 16 }), h('span', null, t('annotation.overviewTitle'))),
                 h('div', { className: 'dsp-overview-actions' },
-                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary dsp-btn-sm', onClick: openDocComposer }, h(Icon, { name: 'plus', size: 13 }), '文档级批注'),
+                  h('button', { type: 'button', className: 'dsp-btn dsp-btn-primary dsp-btn-sm', onClick: openDocComposer }, h(Icon, { name: 'plus', size: 13 }), t('annotation.documentLevel')),
                   h('button', {
-                    type: 'button', className: 'dsp-iconbtn', autoFocus: true, title: '关闭', 'aria-label': '关闭批注总览',
+                    type: 'button', className: 'dsp-iconbtn', autoFocus: true, title: t('action.close'), 'aria-label': t('annotation.closeOverview'),
                     onClick: () => { setOverviewOpen(false); if (overviewTriggerRef.current) overviewTriggerRef.current.focus() },
                   }, h(Icon, { name: 'close', size: 16 })),
                 ),
               ),
               h('div', { className: 'dsp-overview-body' },
-                h('div', { className: 'dsp-overview-summary' }, `${openComments.length} 条未解决`, h('span', { className: 'dsp-dot' }, '·'), `${resolvedComments.length} 条已解决`),
+                h('div', { className: 'dsp-overview-summary' }, t('annotation.summary', { open: openComments.length, resolved: resolvedComments.length })),
                 openComments.length === 0 && resolvedComments.length === 0 ? h('div', { className: 'dsp-state' },
                   h('span', { className: 'dsp-empty-icon' }, h(Icon, { name: 'chat', size: 20 })),
-                  h('div', { className: 'dsp-empty-title' }, '还没有批注'),
-                  h('div', null, '选中正文里的一段文字写批注，或点击草稿 id 右侧工具栏里的“文档级批注”写一条针对整份草稿的批注。'),
+                  h('div', { className: 'dsp-empty-title' }, t('annotation.emptyTitle')),
+                  h('div', null, t('annotation.emptyHint')),
                 ) : null,
                 located.map(entry => item(entry.comment, true)),
                 docOpen.length > 0 ? h(React.Fragment, null,
-                  h('div', { className: 'dsp-group-title' }, '文档级批注'),
+                  h('div', { className: 'dsp-group-title' }, t('annotation.documentLevel')),
                   docOpen.map(comment => item(comment, false))) : null,
                 staleOpen.length > 0 ? h(React.Fragment, null,
-                  h('div', { className: 'dsp-group-title dsp-group-title-warn' }, h(Icon, { name: 'warning', size: 12 }), '未定位原文'),
+                  h('div', { className: 'dsp-group-title dsp-group-title-warn' }, h(Icon, { name: 'warning', size: 12 }), t('annotation.unlocatedGroup')),
                   staleOpen.map(comment => item(comment, false))) : null,
-                openComments.length === 0 && resolvedComments.length > 0 ? h('div', { className: 'dsp-no-comments' }, '没有未解决的批注。') : null,
+                openComments.length === 0 && resolvedComments.length > 0 ? h('div', { className: 'dsp-no-comments' }, t('annotation.noneOpen')) : null,
                 resolvedComments.length > 0 ? h('div', { className: 'dsp-resolved' },
                   h('button', {
                     type: 'button', className: 'dsp-resolved-toggle', 'aria-expanded': showResolved,
                     onClick: () => setShowResolved(value => !value),
-                  }, h('span', { className: 'dsp-chevron' + (showResolved ? ' dsp-chevron-open' : '') }, h(Icon, { name: 'chevron', size: 13 })), `已解决 ${resolvedComments.length} 条`),
+                  }, h('span', { className: 'dsp-chevron' + (showResolved ? ' dsp-chevron-open' : '') }, h(Icon, { name: 'chevron', size: 13 })), t('annotation.resolvedToggle', { count: resolvedComments.length })),
                   showResolved ? resolvedComments.map(comment => item(comment, isDocumentComment(comment) ? false : locateQuote(plain, comment) !== null)) : null,
                 ) : null,
               ),
@@ -3187,10 +3411,11 @@ window.__ModuleLoader__.load({
 
           function renderToast() {
             if (toast === null) return null
+            const message = messageText(toast.message, t)
             return h('div', { className: 'dsp-toast' + (toast.tone === 'error' ? ' dsp-toast-error' : ''), role: 'status', 'aria-live': 'polite' },
               h(Icon, { name: toast.tone === 'error' ? 'warning' : 'check', size: 14 }),
-              h('span', { className: 'dsp-toast-text', title: toast.message }, toast.message),
-              toast.undo ? h('button', { type: 'button', className: 'dsp-toast-action', disabled: undoBusy, onClick: () => void undoResolve() }, undoBusy ? '恢复中…' : '撤销') : null,
+              h('span', { className: 'dsp-toast-text', title: message }, message),
+              toast.undo ? h('button', { type: 'button', className: 'dsp-toast-action', disabled: undoBusy, onClick: () => void undoResolve() }, undoBusy ? t('action.undoing') : t('action.undo')) : null,
             )
           }
 
@@ -3212,11 +3437,17 @@ window.__ModuleLoader__.load({
 
         /* ---------- 注册：会话面板区与右侧标签 ---------- */
 
+        function TabTitle() {
+          useLocale()
+          return h('span', null, t('tab.title'))
+        }
+
         ctx.slots.inject('conversation.session.panel.section', () => ctx.slots.register({
           name: 'conversation.session.panel.section',
           id: SECTION_ID,
           order: 150,
-          label: () => '讨论草稿',
+          label: () => t('section.drafts'),
+          locale: LOCALE_NS,
         }, SessionDraftsSection))
 
         ctx.slots.inject('conversation.session.panel.section.actions', () => ctx.slots.register({
@@ -3230,13 +3461,16 @@ window.__ModuleLoader__.load({
           scope.effect(() => tabs.register({
             id: TAB_KIND,
             kind: TAB_KIND,
-            title: () => '讨论区',
-            guide: [{ id: 'discussion', order: 50, title: () => '讨论区', description: () => '当前工作区的讨论草稿与批注' }],
+            title: () => t('tab.title'),
+            guide: [{ id: 'discussion', order: 50, title: () => t('tab.guide.title'), description: () => t('tab.guide.description') }],
             keepMounted: true,
           }), 'discussion-plan: sidebar tab type')
           scope.effect(() => scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
-            name: 'sidebar.right.pane.tab', key: TAB_KIND,
+            name: 'sidebar.right.pane.tab', key: TAB_KIND, locale: LOCALE_NS,
           }, TabBody)), 'discussion-plan: sidebar tab body')
+          scope.effect(() => scope.slots.inject('sidebar.right.pane.tab.title', () => scope.slots.register({
+            name: 'sidebar.right.pane.tab.title', key: TAB_KIND, locale: LOCALE_NS,
+          }, TabTitle)), 'discussion-plan: sidebar tab title')
         })
       },
     }

@@ -60,12 +60,21 @@ test('技能目录的中文文档齐全，相对链接都有对应文件', async
 
 test('插件声明与文件清单完整', async () => {
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-  assert.equal(pkg.name, '@local/dsh-discussion-plan')
+  assert.equal(pkg.name, 'dsh-discussion-and-plan')
+  assert.equal(pkg.private, undefined)
+  assert.equal(pkg.repository.url, 'git+https://github.com/Z-Puyu/dsh-discussion-and-plan.git')
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
   assert.ok(pkg.files.includes('skills'))
   assert.ok(pkg.files.includes('client.js'))
+  assert.ok(pkg.files.includes('screenshots.json'))
   const patch = await readFile(join(root, 'cordis.patch.yml'), 'utf8')
-  assert.match(patch, /@local\/dsh-discussion-plan/)
+  assert.match(patch, /name: 'dsh-discussion-and-plan'/)
+  const screenshots = JSON.parse(await readFile(join(root, 'screenshots.json'), 'utf8'))
+  assert.ok(screenshots.length >= 1 && screenshots.length <= 8)
+  for (const path of screenshots) {
+    assert.equal(path.startsWith('/') || path.includes('..'), false)
+    await access(join(root, path))
+  }
   const zh = JSON.parse(await readFile(join(root, 'locale/zh.json'), 'utf8'))
   assert.equal(zh.meta.title, '讨论区')
   assert.equal(zh.meta.detail, 'docs/DETAIL.zh.md')

@@ -16,6 +16,6 @@ export function apply(ctx) {
     mounted.effect(() => registerHttp(mounted.webServer, service), 'discussion-plan: http routes')
   })
   ctx.inject(['skills'], mounted => {
-    mounted.effect(() => registerSkillProvider(mounted.skills), 'discussion-plan: bundled skill')
+    mounted.effect(() => registerSkillProvider(mounted.skills, mounted), 'discussion-plan: bundled skill')
   })
 }
