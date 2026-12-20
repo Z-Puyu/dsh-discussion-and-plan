@@ -2,7 +2,7 @@
 
 [English](DETAIL.md) | **简体中文**
 
-本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 0.5.0）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
+本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 1.0.0-beta）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
 
 ## 术语
 
@@ -319,7 +319,7 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 
 ## 宿主依赖与降级
 
-- [package.json](../package.json) 声明包名 `dsh-discussion-and-plan`、版本 `0.5.0`、MIT 许可证与图标，`repository` 指向本仓库。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。
+- [package.json](../package.json) 声明包名 `dsh-discussion-and-plan`、版本 `1.0.0-beta`、MIT 许可证与图标，`repository` 指向本仓库。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。
 - Host 入口 [index.js](../index.js) 依赖 `tools` 服务。`webServer` 可用时挂载 HTTP 路由，`skills` 可用时注册技能，缺少对应服务时只是不挂载那一部分。Host 侧通过 `ctx.get('settings').describe()` 读取 `locale` 命名空间的 `preference` 字段并监听 `settings/document-updated`；工具说明在语言实际变化后卸载旧定义并重新注册全部 `discussion_*` 工具，新定义从下一个模型步骤生效。技能提供者在同一事件后调用 `invalidate()` 使目录缓存失效。
 - 客户端依赖 `slots` 与 `locale`。右侧标签类型、内容槽与标题槽通过 `ctx.inject(['sidebarRightTabs', 'sidebarRight'])` 等宿主服务就绪后注册；宿主不提供右侧边栏时跳过，服务重建时自动重新注册。自动打开依赖 `sidebarRight.openTab` 与 `sidebarRight.mounted`；服务不可用时打开失败，事件留在数据中等待重试。插件不依赖 better-sidebar 或上下文统计插件。
 - 客户端在 `inputTriggers` 可用时注册 `/` 候选来源；在 `conversation.chat.markdown.fence` 槽声明后注册 `visualize` 围栏层；在 `conversation.input.overlay` 与 `shell.overlay` 槽注册拖拽探针与投放层。这些服务或槽不存在时只跳过对应功能。输入框的读写依赖宿主的 `sessions` 与 `conversation.input` 服务。可视化 iframe 依赖宿主页面允许 `sandbox="allow-scripts"` 的 `srcdoc`；当前 DSH 0.3.0-rc.4 的 Web 页面没有阻止它的内容安全策略。

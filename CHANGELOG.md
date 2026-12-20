@@ -2,12 +2,12 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
-## 2026-12-20 · v0.5.0 bilingual interface, tool descriptions, and skill listing description
+## 2026-12-20 · v1.0.0-beta bilingual interface, tool descriptions, and skill listing description
 
 - **Bilingual client interface.** The client injects the host `locale` service and registers Chinese and English dictionaries. Buttons, titles, empty states, confirmation banners, validation errors, toasts, and relative times switch immediately with the DSH interface language, and the right-sidebar Discussion area tab title is registered in the title slot. Errors returned by the server and shown to the user are resolved by error code in the active language. A Chinese host language uses Simplified Chinese; every other language falls back to English.
 - **Bilingual tool descriptions.** The `discussion_*` tools gain English descriptions and parameter descriptions. Host reads and watches the persisted `locale.preference` through the settings service; when the language actually changes, the old tool definitions are disposed and registered again. The new descriptions take effect from the next model step, while tool names, parameter names, and behaviour stay unchanged.
 - **Localised skill listing description.** The `SKILL.md` frontmatter gains `descriptionEn`; the skill provider returns the English description in English environments and invalidates the catalogue cache when the preference changes. The skill body and reference guides remain in one Chinese copy, and the skill name stays `discuss-and-plan`.
-- **Tests and documentation.** `test/i18n.test.mjs` is added and the client tests are extended to cover dictionary completeness, language fallback, tool re-registration, and skill description switching. The Chinese and English README, DETAIL, and CHANGELOG are updated, and the version rises to `0.5.0`.
+- **Tests and documentation.** `test/i18n.test.mjs` is added and the client tests are extended to cover dictionary completeness, language fallback, tool re-registration, and skill description switching. The Chinese and English README, DETAIL, and CHANGELOG are updated, and the version rises to `1.0.0-beta`.
 
 ## 2026-12-20 · v0.4.6 publish under a public package name and rewrite the README user guide
 

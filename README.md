@@ -4,7 +4,7 @@
 
 **English** | [简体中文](README.zh.md)
 
-`dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 0.5.0. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, you read it in the right sidebar, annotate it, and edit or resolve annotations, and the model reads the draft and its open annotations in the next round of discussion. The plugin bundles the “讨论与计划” (“discuss and plan”) skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English.
+`dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 1.0.0-beta. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, you read it in the right sidebar, annotate it, and edit or resolve annotations, and the model reads the draft and its open annotations in the next round of discussion. The plugin bundles the “讨论与计划” (“discuss and plan”) skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English.
 
 ![The Discussion area: a draft, a text annotation, and the toolbar](docs/media/discussion-area.png)
 
