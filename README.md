@@ -1,3 +1,5 @@
+![Discuss & Plan](docs/media/cover.png)
+
 # dsh-discussion-and-plan
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
@@ -6,9 +8,9 @@
 
 `dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 1.0.0-beta. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, you read it in the right sidebar, annotate it, and edit or resolve annotations, and the model reads the draft and its open annotations in the next round of discussion. The plugin bundles the “讨论与计划” (“discuss and plan”) skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English.
 
-![The Discussion area: a draft, a text annotation, and the toolbar](docs/media/discussion-area.png)
+![The Discussion area: a draft, a text annotation, and the toolbar](docs/media/discussion-area-en.png)
 
-*The Discussion area showing a draft: text quoted by an open annotation has a dotted underline, a badge sits at the end of its last line, and the annotation toolbar follows the draft id. This is a screenshot of the running plugin with sample content.*
+*In this Lightbox example, 10 of 12 photos uploaded before the connection dropped. The draft compares two retry options. The underline marks the phrase a reviewer questioned in option A. The screenshots and animation use the plugin’s interface components with sample data.*
 
 Chinese interface labels are quoted as they appear on screen, with an English gloss at first mention; the English interface uses the same terminology.
 
@@ -47,7 +49,7 @@ After installation, click “打开右侧边栏” (“open right sidebar”) at
 
 Ask the model in a session to use the “讨论与计划” (“discuss and plan”) skill and say what you want to discuss, for example:
 
-> Let's use “讨论与计划” to talk through the weekend camping plan before deciding anything.
+> Use the Discuss and Plan skill to design bulk uploads for our photo album. The connection drops after 10 of 12 photos upload. How should retries work when we reconnect? Let’s discuss it before changing any code.
 
 The model asks one key question first and calls `discussion_create` to create a draft in the current workspace. Creating a draft or actually changing one opens the Discussion area on the right of the current session and switches to that draft. You can also type `/` in the composer to pick the discuss-and-plan skill by hand.
 
@@ -55,7 +57,7 @@ The model maintains the draft's title and body; the interface shows the body as 
 
 ### 2. The Discussion area
 
-As in the screenshot at the top, the Discussion area has a two-line header:
+The Discussion area header has two rows. The toolbar wraps in narrow panels.
 
 - On the first line, “全部草稿” (“All drafts”) opens the [draft library](#5-draft-library); to its right is the current draft's title, with a dot-pattern drag handle in front of it.
 - The second line shows the current workspace, the draft id, and the annotation toolbar. Click the draft id to copy it. The toolbar contains “文档级批注” (“document-level annotation”), “批注总览” (“annotation overview”), and “在会话中引用本草稿” (“reference this draft in this session”); the badge beside “批注总览” is the number of open annotations.
@@ -70,6 +72,8 @@ The body is read-only Markdown. Text quoted by an open text annotation carries a
 2. Click “批注”, write your comment in the editor that appears, and click “保存批注” (“save annotation”) or press `Ctrl+Enter` (`⌘+Enter` on macOS). The comment can be at most 5,000 characters after trimming.
 3. Once saved, the text gets a dotted underline and a badge, and the “批注总览” count goes up.
 
+![Select “Upload the entire batch again”, add a comment suggesting a retry for failed photos only, save and hover over the badge](docs/media/annotate-en.gif)
+
 An annotation is stored together with the text before and after the selection so that it can be located again after the draft changes. If repeated text still cannot be distinguished by its context, saving shows a notice and lets you turn the annotation into a document-level one.
 
 **Document-level annotations**
@@ -81,7 +85,7 @@ An annotation is stored together with the text before and after the selection so
 
 Hover over quoted text with a dotted underline or over a badge for about 0.2 seconds, or click the badge, to open the annotation card.
 
-![The annotation card](docs/media/annotation-card.png)
+![The annotation card](docs/media/annotation-card-en.png)
 
 *The floating card shown when hovering over or clicking an annotation badge. It shows the quote, the comment, its time, and the “编辑” (“edit”) and “解决” (“resolve”) actions.*
 
@@ -89,9 +93,9 @@ Hover over quoted text with a dotted underline or over a badge for about 0.2 sec
 - Once resolved in the body, card, or overview, the annotation disappears from the underline and badge in the body, and the notice at the bottom offers “撤销” (“undo”) for 5 seconds. An annotation resolved in the interface carries no resolution note.
 - Click “批注总览” in the toolbar to see every annotation at once.
 
-![The annotation overview](docs/media/annotation-overview.png)
+![The annotation overview](docs/media/annotation-overview-en.png)
 
-*The overview first shows the open and resolved counts, then text annotations, the “文档级批注” group, the “未定位原文” (“unlocated source”) group, and the collapsed “已解决” (“resolved”) group.*
+*Two annotations are open. Choose “Locate” on the first to return to option A. The question about mobile data applies to the whole draft, so it appears under “Document-level annotation”.*
 
 Open entries in the overview offer “定位” (“locate”), “编辑”, and “解决”; resolved entries can still be located while their source text is found. “定位” closes the overview, scrolls to the source, and highlights it briefly. Press `Esc` to close the overview.
 
@@ -99,7 +103,7 @@ Once the model has handled an annotation and marked it resolved, it likewise no 
 
 ### 5. Draft library
 
-![The draft library](docs/media/draft-library.png)
+![The draft library](docs/media/draft-library-en.png)
 
 *The draft library: each draft is a card showing its title, a body summary, the relative update time, and the number of open annotations.*
 
@@ -128,6 +132,12 @@ Click a reference chip in the composer to open its draft again on the right. Onl
 
 ### 8. How the model reads and handles annotations
 
+Continue the example with this message in chat.
+
+> Let’s go with option B. Retry only the two failed photos. Update the draft and resolve that annotation. Leave automatic retries on mobile data open for discussion.
+
+Once the model records this decision and resolves the annotation, it appears under “Resolved”. The document-level question about mobile data stays open.
+
 The bundled skill specifies that, at the start of each round, the model calls `discussion_read` for the draft body and then `discussion_list_comments` for every open annotation, including document-level ones. After writing the outcome into the draft, the model calls `discussion_resolve_comments` to mark the annotations it handled resolved with a short note; annotations not yet handled or still in disagreement stay open. Resolved annotations are no longer returned to the model.
 
 The five model tools are `discussion_create`, `discussion_read`, `discussion_update`, `discussion_list_comments`, and `discussion_resolve_comments`. Reply in the next round, or simply say “看一下草稿里的批注并处理” (“look at the annotations in the draft and handle them”), and the model reads them as the skill describes. How the skill runs a discussion (one question at a time, batch questions, recording decisions and proposals, when to ask for review, and what happens after approval) is described under [Bundled skill](docs/DETAIL.md#bundled-skill) in DETAIL.md.
@@ -139,11 +149,11 @@ A self-contained HTML page can be embedded as a card in a draft or a chat messag
 - **Drafts:** the file lives at `.dsh/discussion/visuals/drafts/<draft id>/<path>.html`, and the fence gives the path relative to that draft's directory.
 - **Chat messages:** the file lives at `.dsh/discussion/visuals/shared/<path>.html`, and the fence gives the path relative to `shared/`.
 
-  For example, `theme-demo.html` names a file of that name in the draft directory or under `shared/`:
+  To reproduce the upload chart above, save the [example file](docs/media/upload-en.html) as `upload.html` in the draft directory and ask the model to add the following block to the draft.
 
   ````markdown
   ```visualize
-  theme-demo.html
+  upload.html
   ```
   ````
 
