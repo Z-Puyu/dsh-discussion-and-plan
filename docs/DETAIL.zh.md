@@ -91,7 +91,7 @@
 
 插件随包提供一个技能 `discuss-and-plan`，在 DSH 中显示为“讨论与计划”。技能提供者的 name 为 `discussion-plan`，来源为 `bundled`，模型与用户都可以调用，rank 为 600。实现在 [src/skills.js](../src/skills.js)，正文是 [skills/discuss-and-plan/SKILL.md](../skills/discuss-and-plan/SKILL.md)。
 
-技能内容取自 Codex 随附的 plan 技能 0.45.2，翻译为简体中文并做了一轮最小适配，改为使用 `discussion_*` 工具，移除 Codex 专有的提问标记、页面与线程标题机制。提供者在读取时解析 frontmatter 的 `name` 和 `description`（以及可选的 `whenToUse`），返回去掉 frontmatter 的正文，并把技能目录作为资源目录交给模型。技能文件缺失或无法解析时提供者返回空列表；按名字取技能时名字必须是 `discuss-and-plan`，带 locator 时必须指向本包的技能目录。
+技能内容改编自 Codex 随附的 plan 技能 0.45.2，适配为使用 `discussion_*` 工具与 DSH 的 API 和机制。提供者在读取时解析 frontmatter 的 `name` 和 `description`（以及可选的 `whenToUse`），返回去掉 frontmatter 的正文，并把技能目录作为资源目录交给模型。技能文件缺失或无法解析时提供者返回空列表；按名字取技能时名字必须是 `discuss-and-plan`，带 locator 时必须指向本包的技能目录。
 
 技能目录随包的八份中文参考指南：
 
