@@ -9,10 +9,14 @@ import {
   ackAutoOpen,
   addComment,
   createDraft,
+  editComment,
   emptyState,
   listOpenComments,
   mutateState,
+  normalizeState,
   readState,
+  reopenComment,
+  resolveComment,
   resolveComments,
   resolveDraft,
   STORE_RELATIVE,
@@ -120,6 +124,82 @@ test('批注：添加记录涉及但不自动打开；解决后默认隐藏并�
   assert.throws(() => addComment(state, { sessionId: S1, draftId: draft.id, quote: 'x', body: '   ' }), error => error.code === 'INVALID_INPUT')
   assert.throws(() => addComment(state, { sessionId: S1, draftId: draft.id, quote: '', body: 'x' }), error => error.code === 'INVALID_INPUT')
   assert.throws(() => addComment(state, { sessionId: S1, draftId: 'd-none', quote: 'x', body: 'y' }), error => error.code === 'DRAFT_NOT_FOUND')
+})
+
+test('批注：文档级批注、编辑、界面解决与撤销都保持草稿时间、顺序和自动打开事件', () => {
+  const state = emptyState()
+  const a = createDraft(state, { title: 'A', content: '第一段\n第二段', sessionId: S1 })
+  const b = createDraft(state, { title: 'B', content: '另一份', sessionId: S1 })
+  const autoBySession = { ...state.autoOpen }
+  const updatedAt = a.updatedAt
+  const seqBefore = state.seq
+
+  const { comment: textComment } = addComment(state, { sessionId: S2, draftId: a.id, quote: '第一段', before: '前', after: '\n第二段', body: '文字批注' })
+  assert.equal(textComment.anchor, 'text')
+  assert.equal(state.seq, seqBefore + 1)
+  const { comment: docComment } = addComment(state, { sessionId: S2, draftId: a.id, anchor: 'document', quote: '会被忽略', before: '忽略', after: '忽略', body: '  针对全文  ' })
+  assert.equal(docComment.anchor, 'document')
+  assert.equal(docComment.quote, '')
+  assert.equal(docComment.before, '')
+  assert.equal(docComment.after, '')
+  assert.equal(docComment.body, '针对全文')
+  assert.equal(a.updatedAt, updatedAt)
+  assert.equal(state.drafts[0], b)
+  assert.deepEqual(state.autoOpen[S1], autoBySession[S1])
+  assert.throws(() => addComment(state, { sessionId: S1, draftId: a.id, anchor: 'page', body: 'x' }), error => error.code === 'INVALID_INPUT')
+
+  // 编辑批注：只改批注正文；内容没变、为空或超长时不落盘。
+  const seqBeforeEdit = state.seq
+  const edited = editComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id, body: '  修改后的批注  ' })
+  assert.equal(edited.changed, true)
+  assert.equal(textComment.body, '修改后的批注')
+  assert.equal(state.seq, seqBeforeEdit + 1)
+  assert.equal(editComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id, body: '修改后的批注' }).changed, false)
+  assert.equal(state.seq, seqBeforeEdit + 1)
+  assert.throws(() => editComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id, body: '   ' }), error => error.code === 'INVALID_INPUT')
+  assert.throws(() => editComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id, body: 'x'.repeat(5001) }), error => error.code === 'INVALID_INPUT')
+  assert.throws(() => editComment(state, { sessionId: S2, draftId: a.id, commentId: 'c-missing', body: 'x' }), error => error.code === 'COMMENT_NOT_FOUND')
+  assert.throws(() => editComment(state, { sessionId: S2, draftId: 'd-missing', commentId: textComment.id, body: 'x' }), error => error.code === 'DRAFT_NOT_FOUND')
+  assert.equal(a.updatedAt, updatedAt)
+  assert.equal(state.drafts[0], b)
+  assert.deepEqual(state.autoOpen[S1], autoBySession[S1])
+
+  // 界面解决：幂等；解决后不能编辑；撤销后恢复未解决并清空说明。
+  const seqBeforeResolve = state.seq
+  const resolved = resolveComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id })
+  assert.equal(resolved.changed, true)
+  assert.ok(textComment.resolvedAt > 0)
+  assert.equal(textComment.note, null)
+  assert.equal(state.seq, seqBeforeResolve + 1)
+  assert.equal(resolveComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id }).changed, false)
+  assert.equal(state.seq, seqBeforeResolve + 1)
+  assert.throws(() => editComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id, body: 'x' }), error => error.code === 'COMMENT_RESOLVED')
+  assert.throws(() => resolveComment(state, { sessionId: S2, draftId: a.id, commentId: 'c-missing' }), error => error.code === 'COMMENT_NOT_FOUND')
+  const reopened = reopenComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id })
+  assert.equal(reopened.changed, true)
+  assert.equal(textComment.resolvedAt, null)
+  assert.equal(textComment.note, null)
+  assert.equal(reopenComment(state, { sessionId: S2, draftId: a.id, commentId: textComment.id }).changed, false)
+  assert.equal(state.seq, seqBeforeResolve + 2)
+  assert.equal(a.updatedAt, updatedAt)
+  assert.equal(state.drafts[0], b)
+  assert.deepEqual(state.autoOpen[S1], autoBySession[S1])
+})
+
+test('旧数据没有 anchor 时按文字批注读取，未知 anchor 也退回文字批注', () => {
+  const raw = {
+    version: 1, seq: 1, drafts: [{
+      id: 'd-1', title: '旧草稿', content: 'x', updatedAt: 1,
+      comments: [
+        { id: 'c-1', quote: 'x', before: '', after: '', body: '旧批注', createdAt: 1, resolvedAt: null, note: null },
+        { id: 'c-2', anchor: 'document', quote: '', before: '', after: '', body: '全文批注', createdAt: 1, resolvedAt: null, note: null },
+        { id: 'c-3', anchor: 'unknown', quote: 'x', body: '旧批注', createdAt: 1 },
+      ],
+    }],
+    sessionDrafts: {}, autoOpen: {},
+  }
+  const state = normalizeState(raw)
+  assert.deepEqual(state.drafts[0].comments.map(c => c.anchor), ['text', 'document', 'text'])
 })
 
 test('touchDraft 只在会话涉及列表变化时增加 seq', () => {
@@ -242,6 +322,11 @@ test('服务：同工作区不同会话共享草稿，不同工作区隔离；�
     assert.match(resolved, /已解决 1 条批注/)
     const none = await tools[3].execute({}, { agent: { session: { id: S1 } } })
     assert.match(none, /没有未解决的批注/)
+
+    const docComment = await service.addComment({ sessionId: S1 }, { draftId: afterUpdate.drafts[0].id, anchor: 'document', body: '整体范围需要再收窄' })
+    const listed = await tools[3].execute({ ref: 'A 的讨论' }, { agent: { session: { id: S1 } } })
+    assert.match(listed, /\[c-[0-9a-f]{8}\] 针对全文的批注：整体范围需要再收窄/)
+    assert.ok(docComment.comment.id)
 
     const other = await service.state({ sessionId: 'session-3' })
     assert.equal(other.workspace.title, '工作区 B')

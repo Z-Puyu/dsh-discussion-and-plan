@@ -85,6 +85,65 @@ test('HTTP 路由：状态、批注、touch、同源校验与错误返回', asyn
     assert.deepEqual(result.body.value.state.sessionDraftIds, [draft.id])
     const commentId = result.body.value.comment.id
 
+    result = await call({
+      method: 'POST', url: '/discussion/comment',
+      body: { sessionId: 's2', draftId: draft.id, anchor: 'document', body: '针对全文的意见' },
+    })
+    assert.equal(result.status, 200)
+    assert.equal(result.body.value.comment.anchor, 'document')
+    assert.equal(result.body.value.comment.quote, '')
+    const docCommentId = result.body.value.comment.id
+
+    result = await call({
+      method: 'POST', url: '/discussion/comment/edit',
+      body: { sessionId: 's2', draftId: draft.id, commentId, body: '改过的意见' },
+    })
+    assert.equal(result.status, 200)
+    assert.equal(result.body.value.comment.body, '改过的意见')
+    assert.equal(result.body.value.state.drafts[0].comments.find(c => c.id === commentId).body, '改过的意见')
+
+    result = await call({
+      method: 'POST', url: '/discussion/comment/resolve',
+      body: { sessionId: 's2', draftId: draft.id, commentId: docCommentId },
+    })
+    assert.equal(result.status, 200)
+    assert.equal(result.body.value.comment.resolvedAt > 0, true)
+
+    result = await call({
+      method: 'POST', url: '/discussion/comment/edit',
+      body: { sessionId: 's2', draftId: draft.id, commentId: docCommentId, body: '不能再改' },
+    })
+    assert.equal(result.status, 409)
+    assert.equal(result.body.error.code, 'COMMENT_RESOLVED')
+
+    result = await call({
+      method: 'POST', url: '/discussion/comment/resolve',
+      body: { sessionId: 's2', draftId: draft.id, commentId: 'c-missing' },
+    })
+    assert.equal(result.status, 404)
+    assert.equal(result.body.error.code, 'COMMENT_NOT_FOUND')
+
+    result = await call({
+      method: 'POST', url: '/discussion/comment/reopen',
+      body: { sessionId: 's2', draftId: draft.id, commentId: docCommentId },
+    })
+    assert.equal(result.status, 200)
+    assert.equal(result.body.value.comment.resolvedAt, null)
+
+    result = await call({
+      method: 'POST', url: '/discussion/comment/edit',
+      body: { sessionId: 's2', draftId: draft.id, commentId, body: '' },
+    })
+    assert.equal(result.status, 400)
+    assert.equal(result.body.error.code, 'INVALID_INPUT')
+
+    result = await call({
+      method: 'POST', url: '/discussion/comment',
+      body: { sessionId: 's2', draftId: draft.id, anchor: 'other', body: 'x' },
+    })
+    assert.equal(result.status, 400)
+    assert.equal(result.body.error.code, 'INVALID_INPUT')
+
     result = await call({ method: 'POST', url: '/discussion/comment', body: { sessionId: 's1', draftId: draft.id, quote: '', body: '' } })
     assert.equal(result.status, 400)
     assert.equal(result.body.ok, false)
@@ -109,7 +168,7 @@ test('HTTP 路由：状态、批注、touch、同源校验与错误返回', asyn
 
     await service.resolveComments({ sessionId: 's1' }, { ref: draft.id, commentIds: [commentId], note: '已补充' })
     result = await call({ method: 'GET', url: '/discussion/state?sessionId=s1' })
-    assert.equal(result.body.value.drafts[0].comments[0].resolvedAt > 0, true)
+    assert.equal(result.body.value.drafts[0].comments.find(c => c.id === commentId).resolvedAt > 0, true)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

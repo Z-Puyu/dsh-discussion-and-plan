@@ -32,6 +32,7 @@ function normalizeComment(raw) {
   if (typeof raw.id !== 'string' || typeof raw.quote !== 'string' || typeof raw.body !== 'string') throw corrupt()
   return {
     id: raw.id,
+    anchor: raw.anchor === 'document' ? 'document' : 'text',
     quote: raw.quote,
     before: typeof raw.before === 'string' ? raw.before : '',
     after: typeof raw.after === 'string' ? raw.after : '',
@@ -254,19 +255,44 @@ export function listOpenComments(state, { ref, sessionId }) {
   return { draft, comments: draft.comments.filter(c => c.resolvedAt === null) }
 }
 
-export function addComment(state, { sessionId, draftId, quote, before = '', after = '', body }) {
+function cleanCommentBody(value) {
+  if (typeof value !== 'string' || value.trim() === '') throw new DiscussionError('INVALID_INPUT', '批注内容不能为空。')
+  const body = value.trim()
+  if (body.length > MAX_BODY) throw new DiscussionError('INVALID_INPUT', `批注内容不能超过 ${MAX_BODY} 个字符。`)
+  return body
+}
+
+function commentTarget(state, draftId, commentId) {
   const draft = state.drafts.find(d => d.id === draftId)
   if (!draft) throw new DiscussionError('DRAFT_NOT_FOUND', '找不到要批注的草稿，可能已被更新，请重新选择草稿。')
-  if (typeof quote !== 'string' || quote.trim() === '') throw new DiscussionError('INVALID_INPUT', '批注必须关联一段选中的文字。')
-  if (quote.length > MAX_QUOTE) throw new DiscussionError('INVALID_INPUT', '选中的文字过长，请选择短一些的段落。')
-  if (typeof body !== 'string' || body.trim() === '') throw new DiscussionError('INVALID_INPUT', '批注内容不能为空。')
-  if (body.trim().length > MAX_BODY) throw new DiscussionError('INVALID_INPUT', `批注内容不能超过 ${MAX_BODY} 个字符。`)
+  if (typeof commentId !== 'string' || commentId === '') throw new DiscussionError('INVALID_INPUT', '缺少批注 id。')
+  const comment = draft.comments.find(c => c.id === commentId)
+  if (!comment) throw new DiscussionError('COMMENT_NOT_FOUND', '找不到这条批注，可能已被更新，请刷新后再试。')
+  return { draft, comment }
+}
+
+export function addComment(state, { sessionId, draftId, anchor = 'text', quote, before = '', after = '', body }) {
+  const draft = state.drafts.find(d => d.id === draftId)
+  if (!draft) throw new DiscussionError('DRAFT_NOT_FOUND', '找不到要批注的草稿，可能已被更新，请重新选择草稿。')
+  if (anchor !== 'text' && anchor !== 'document') throw new DiscussionError('INVALID_INPUT', 'anchor 只能是 text 或 document。')
+  let storedQuote = ''
+  let storedBefore = ''
+  let storedAfter = ''
+  if (anchor === 'text') {
+    if (typeof quote !== 'string' || quote.trim() === '') throw new DiscussionError('INVALID_INPUT', '批注必须关联一段选中的文字。')
+    if (quote.length > MAX_QUOTE) throw new DiscussionError('INVALID_INPUT', '选中的文字过长，请选择短一些的段落。')
+    storedQuote = quote
+    storedBefore = String(before ?? '').slice(-200)
+    storedAfter = String(after ?? '').slice(0, 200)
+  }
+  const cleanBody = cleanCommentBody(body)
   const comment = {
     id: newId('c-', candidate => draft.comments.some(c => c.id === candidate)),
-    quote,
-    before: String(before ?? '').slice(-200),
-    after: String(after ?? '').slice(0, 200),
-    body: body.trim(),
+    anchor,
+    quote: storedQuote,
+    before: storedBefore,
+    after: storedAfter,
+    body: cleanBody,
     createdAt: Date.now(),
     resolvedAt: null,
     note: null,
@@ -275,6 +301,40 @@ export function addComment(state, { sessionId, draftId, quote, before = '', afte
   touchSession(state, sessionId, draft.id)
   state.seq += 1
   return { draft, comment }
+}
+
+/** 用户修改未解决批注的正文：不改草稿更新时间与顺序，也不产生自动打开事件。 */
+export function editComment(state, { sessionId, draftId, commentId, body }) {
+  const { draft, comment } = commentTarget(state, draftId, commentId)
+  if (comment.resolvedAt !== null) throw new DiscussionError('COMMENT_RESOLVED', '这条批注已经解决，不能再编辑。')
+  const cleanBody = cleanCommentBody(body)
+  if (cleanBody === comment.body) return { draft, comment, changed: false }
+  comment.body = cleanBody
+  touchSession(state, sessionId, draft.id)
+  state.seq += 1
+  return { draft, comment, changed: true }
+}
+
+/** 用户在界面上解决一条批注；已经解决时幂等返回。 */
+export function resolveComment(state, { sessionId, draftId, commentId }) {
+  const { draft, comment } = commentTarget(state, draftId, commentId)
+  if (comment.resolvedAt !== null) return { draft, comment, changed: false }
+  comment.resolvedAt = Date.now()
+  comment.note = null
+  touchSession(state, sessionId, draft.id)
+  state.seq += 1
+  return { draft, comment, changed: true }
+}
+
+/** 撤销“已解决”：恢复为未解决并清空处理说明。 */
+export function reopenComment(state, { sessionId, draftId, commentId }) {
+  const { draft, comment } = commentTarget(state, draftId, commentId)
+  if (comment.resolvedAt === null) return { draft, comment, changed: false }
+  comment.resolvedAt = null
+  comment.note = null
+  touchSession(state, sessionId, draft.id)
+  state.seq += 1
+  return { draft, comment, changed: true }
 }
 
 export function touchDraft(state, { sessionId, draftId }) {

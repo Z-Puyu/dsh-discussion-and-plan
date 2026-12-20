@@ -1,5 +1,5 @@
 /**
- * 浏览器半部与 Host 之间的最小数据通道：/discussion/state、/comment、/touch。
+ * 浏览器半部与 Host 之间的最小数据通道：/discussion/state、/comment、/touch 等。
  */
 import { DiscussionError } from './store.js'
 
@@ -77,7 +77,10 @@ function statusOf(error) {
       return 400
     case 'DRAFT_NOT_FOUND':
     case 'NO_DRAFTS':
+    case 'COMMENT_NOT_FOUND':
       return 404
+    case 'COMMENT_RESOLVED':
+      return 409
     case 'STORE_TOO_LARGE':
       return 413
     default:
@@ -114,11 +117,26 @@ export function registerHttp(webServer, service) {
           if (sessionId === '') throw new DiscussionError('INVALID_INPUT', '缺少 sessionId。')
           const value = await service.addComment({ sessionId }, {
             draftId: body.draftId,
+            anchor: body.anchor,
             quote: body.quote,
             before: body.before,
             after: body.after,
             body: body.body,
           })
+          send(res, 200, { ok: true, value })
+          return
+        }
+
+        if (req.method === 'POST' && (route === '/comment/edit' || route === '/comment/resolve' || route === '/comment/reopen')) {
+          const body = await readJson(req)
+          const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
+          if (sessionId === '') throw new DiscussionError('INVALID_INPUT', '缺少 sessionId。')
+          const data = { draftId: body.draftId, commentId: body.commentId, body: body.body }
+          const value = route === '/comment/edit'
+            ? await service.editComment({ sessionId }, data)
+            : route === '/comment/resolve'
+              ? await service.resolveComment({ sessionId }, data)
+              : await service.reopenComment({ sessionId }, data)
           send(res, 200, { ok: true, value })
           return
         }

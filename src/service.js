@@ -1,7 +1,7 @@
 /**
  * 讨论区业务入口：工具与浏览器路由共用，不各自实现规则。
  */
-import { DiscussionError, ackAutoOpen, addComment, clientState, createDraft, mutateState, readState, resolveComments, resolveDraft, touchDraft, updateDraft } from './store.js'
+import { DiscussionError, ackAutoOpen, addComment, clientState, createDraft, editComment, mutateState, readState, reopenComment, resolveComment, resolveComments, resolveDraft, touchDraft, updateDraft } from './store.js'
 import { resolveWorkspace } from './workspace.js'
 
 export class DiscussionService {
@@ -67,11 +67,30 @@ export class DiscussionService {
     const result = await mutateState(workspace.path, state => addComment(state, {
       sessionId,
       draftId: data.draftId,
+      anchor: data.anchor,
       quote: data.quote,
       before: data.before,
       after: data.after,
       body: data.body,
     }))
+    return { comment: result.comment, state: await this.state({ sessionId }) }
+  }
+
+  async editComment(input, { draftId, commentId, body } = {}) {
+    const { workspace, sessionId } = await this.locate(input)
+    const result = await mutateState(workspace.path, state => editComment(state, { sessionId, draftId, commentId, body }))
+    return { comment: result.comment, state: await this.state({ sessionId }) }
+  }
+
+  async resolveComment(input, { draftId, commentId } = {}) {
+    const { workspace, sessionId } = await this.locate(input)
+    const result = await mutateState(workspace.path, state => resolveComment(state, { sessionId, draftId, commentId }))
+    return { comment: result.comment, state: await this.state({ sessionId }) }
+  }
+
+  async reopenComment(input, { draftId, commentId } = {}) {
+    const { workspace, sessionId } = await this.locate(input)
+    const result = await mutateState(workspace.path, state => reopenComment(state, { sessionId, draftId, commentId }))
     return { comment: result.comment, state: await this.state({ sessionId }) }
   }
 
