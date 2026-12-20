@@ -2,6 +2,61 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
+## 2026-12-20 · v0.4.5 fix visualisation cards expanding into empty space
+
+- **Content-fitted height.** The bridge script injected into the iframe measures the body's content height and reports it to the parent; the iframe's height is set to that height, capped at 360 pixels when collapsed and at `min(78vh, 1000px)` when expanded, with inner scrolling beyond the cap. Content no taller than 360 pixels (such as the `theme-demo.html` sample) no longer shows “展开” (“expand”), and expanding never adds only empty space.
+- **No cross-card synchronisation.** The same visualisation in the discussion area and in a chat message runs as two independent iframe instances whose state is not shared and never flows back to the model; this boundary of the current design is now stated in DETAIL and the README.
+
+## 2026-12-20 · v0.4.4 plain `/plan` without a colon also lists drafts
+
+- **Candidate hint.** Both `/plan` and `/plan:` now show the “讨论草稿” candidate group; plain `/plan` lists every draft in the workspace, and typing a colon enables fragment filtering. The host's own “规划 plan” command and the skill group still appear before it, and the default highlight remains the built-in command; picking any draft candidate replaces `/plan` with the same reference chip as `/plan:`.
+- **Compatibility.** Pressing Enter on a bare `/plan` line is still handled by the host's built-in command; this plugin does not claim it. The direct-Enter fallback for `/plan:xxx` is unchanged.
+- **Documentation and tests.** Chinese and English README and DETAIL and the version number are updated; tests cover the `/plan` candidate list, case and prefix boundaries (`plan ` and `planx` do not match), and that a bare `/plan` is not claimed.
+
+## 2026-12-20 · v0.4.3 show the drag tip when hovering the title text
+
+- The `span` holding the title text had its own `title` (the draft title), which overrode the parent's drag tip, so “可拖拽标题到会话输入框中引用本草稿” only appeared over the dot handle. The title text no longer sets its own `title`, so hovering the title text or the handle shows the same drag tip; while an annotation is being edited and the title cannot be dragged, it still shows the draft title.
+
+## 2026-12-20 · v0.4.2 hover feedback uses the host's interactive colour; title tip mentions dragging to reference
+
+- **Hover background.** In the light theme the host's `bg-layer-1` and `bg-layer-2` resolve to the same colour, so “全部草稿” and the three toolbar buttons showed no background change on hover. Every hover background in the plugin now uses the host's `--dsw-alias-interactive-bg-hover`; “全部草稿” and the toolbar buttons also turn their text or icon brand-coloured on hover.
+- **Title tip.** Hovering the draft title now shows the tooltip “可拖拽标题到会话输入框中引用本草稿” (“drag the title into the session composer to reference this draft”).
+
+## 2026-12-20 · v0.4.1 dot drag handle without a text label, made more visible
+
+- The “拖动” text label is gone from the handle before the draft title; it is again a pure dot-pattern grip icon, enlarged to 16 pixels and placed in a small bordered, surface-coloured square drawn in the opaque secondary label colour. The handle turns brand-coloured when the title is hovered. The whole title row still drags into a composer, and “在会话中引用本草稿” is unchanged.
+
+## 2026-12-20 · v0.4.0 recognisable drag handle and “reference this draft in this session”
+
+- **Drag handle.** Before the draft title is now a small bordered, surface-coloured handle with a grip dot pattern and the word “拖动” (“drag”); it highlights while the title is hovered, and the whole title row still drags into a composer.
+- **“在会话中引用本草稿”.** A third toolbar button inserts the current draft's reference chip at the caret in the current session's composer — the same chip that `/plan:` picking and dragging produce. When the composer cannot accept insertion, a notice appears at the bottom of the discussion area. Buttons wrap inside the toolbar when it runs out of room.
+- **Documentation and tests.** Chinese and English README, DETAIL, and the skill reference are updated; the client structure test now also covers the third button, its insertion call, and the drag handle.
+
+## 2026-12-20 · v0.3.3 compact the reading-view header to two rows
+
+- **Title beside “全部草稿”.** The draft title, with its drag handle, moved into the first row immediately to the right of the “全部草稿” (“All drafts”) button. Long titles end in an ellipsis and the title can still be dragged into a composer.
+- **Second row unchanged.** The workspace title, draft id, and annotation toolbar stay on the second row, which wraps in a narrow panel.
+- **Documentation and tests.** DETAIL and the version number are updated; the client structure test now checks that the title and button share the first row.
+
+## 2026-12-20 · v0.3.2 move the annotation toolbar beside the draft id
+
+- **Toolbar position.** The reading view's annotation toolbar moved from the panel's top-right corner into the header's information row, immediately to the right of the draft id, and stays fixed with the sticky header; the “文档级批注” and “批注总览” buttons and the count badge are unchanged. In a narrow panel the row wraps and the workspace title shrinks to an ellipsis first.
+- **Documentation and tests.** The Chinese and English README, DETAIL, and skill reference are updated; the client structure test now checks that the toolbar follows the draft id inside the header information row and is no longer absolutely positioned in a corner.
+
+## 2026-12-20 · v0.3.1 header button and annotation toolbar adjustments
+
+- **“全部草稿” button.** It now has a rounded border, a surface colour, and hover feedback, so it reads as a clickable button; the library page's “返回正文” button gets the same border.
+- **Floating annotation toolbar.** The two icon-only buttons at the top right of the reading view became a floating toolbar card fixed at the panel's top right and not scrolling with the body. It holds two labelled buttons with icons, “文档级批注” (“document-level annotation”) and “批注总览” (“annotation overview”); an open count appears beside “批注总览” when open annotations exist. Opening the annotation overview covers the toolbar and closing it returns focus to the “批注总览” button; both buttons stay disabled while an annotation is being edited.
+- **Terminology.** “全文批注” is renamed “文档级批注” throughout: interface labels, notices, the overview group, model tool output, skill references, and the Chinese and English documentation. The data field `anchor: 'document'` is unchanged.
+
+## 2026-12-20 · v0.3.0 draft references, dragging, and embedded HTML visualisations
+
+- **Clearer navigation labels.** The reading-view header now has an “全部草稿” (“All drafts”) button with a list icon on the left, the draft title sits on its own row and doubles as a drag handle, the library heading reads “讨论区 · N 份草稿” (“Discussion area · N drafts”), and its back button reads “返回正文” (“Back to body”).
+- **Reference drafts from the composer with `/plan:`.** The plugin registers a `/` candidate source. Typing `/plan:` lists the current workspace's drafts with title, id, update time, and open annotation count; further typing filters by title or id fragment. Picking turns the text into a reference chip that opens the draft in the right sidebar when clicked and is serialised as “讨论草稿《标题》（id：d-xxxx）” when sent. Pressing Enter without picking turns a full id or a unique matching title into the chip; no match or several matches shows a notice and keeps the input.
+- **Drag a draft into the composer.** Draft cards, the draft title in the reading-view header, and rows in the session panel can be dragged onto a composer. A highlighted drop target accepts the release, and the same reference chip is inserted at the composer's current caret. Only drafts from the same workspace are accepted.
+- **Embedded HTML visualisations.** A `visualize` fence in a draft or chat message whose content is a relative path to an `.html` file under the workspace's `.dsh/discussion/visuals/` renders as an expandable card. Drafts show it immediately; chat messages show it once streaming ends. The page runs in an iframe with `sandbox="allow-scripts"`, receives theme variables and follows light/dark changes, and a content security policy blocks network requests, external resources, and form submission. Interaction is not sent back to the model.
+- **Routes, skill, and docs.** New `GET /discussion/visual`; the bundled skill explains draft references and the visualisation convention; Chinese and English README, DETAIL, and CHANGELOG are updated.
+
 ## 2026-12-20 · v0.2.0 annotation interaction redesign: floating cards, draft library, whole-draft annotations
 
 - **Annotations in the body with floating cards.** Text quoted by an open annotation now gets a dotted underline, and a clickable annotation badge sits at the top-right of the last line (multiple annotations at the same place share a badge with a count). Hovering the text or the badge for about 200 milliseconds opens the annotation card; moving onto the card keeps it open for editing or resolving, and leaving closes it. Badges are keyboard focusable and Esc closes a card. The fixed bottom selection bar and the annotation list below the body are gone.
