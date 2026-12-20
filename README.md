@@ -6,21 +6,21 @@
 
 **English** | [简体中文](README.zh.md)
 
-`dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 1.0.0-beta. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, you read it in the right sidebar, annotate it, and edit or resolve annotations, and the model reads the draft and its open annotations in the next round of discussion. The plugin bundles the “讨论与计划” (“discuss and plan”) skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English.
+`dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 1.0.0-beta. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, you read it in the right sidebar, annotate it, and edit or resolve annotations, and the model reads the draft and its open annotations in the next round of discussion. The plugin bundles the `discuss-and-plan` skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English.
 
 ![The Discussion area: a draft, a text annotation, and the toolbar](docs/media/discussion-area-en.png)
 
 *In this Lightbox example, 10 of 12 photos uploaded before the connection dropped. The draft compares two retry options. The underline marks the phrase a reviewer questioned in option A. The screenshots and animation use the plugin’s interface components with sample data.*
 
-Chinese interface labels are quoted as they appear on screen, with an English gloss at first mention; the English interface uses the same terminology.
+Interface labels in this guide are quoted as they appear in the English interface.
 
 ## Features
 
 - **Drafts and annotations shared per workspace.** Every session in a workspace sees the same drafts; each workspace keeps its own data.
-- **Text and document-level annotations.** A text annotation is tied to selected text and its surrounding characters, and stays located there after the draft changes where possible; when it can no longer be found, it is kept and marked “原文已变更” (“source text changed”). A document-level annotation concerns the whole draft.
+- **Text and document-level annotations.** A text annotation is tied to selected text and its surrounding characters, and stays located there after the draft changes where possible; when it can no longer be found, it is kept and marked “Source text changed”. A document-level annotation concerns the whole draft.
 - **Discussion area in the right sidebar.** Shows the current draft as read-only Markdown. Hovering over or clicking an annotation badge opens a floating card where you can read, edit, and resolve annotations; the annotation overview lists every annotation by group.
 - **Draft library.** Lists the workspace's drafts as cards, with a search over titles and bodies and filters for open annotations and the current session.
-- **Referencing a draft in a session.** Pick a draft with `/plan` or `/plan:` in the composer, drag a draft into the composer, or click “在会话中引用本草稿” (“reference this draft in this session”) in the toolbar.
+- **Referencing a draft in a session.** Pick a draft with `/plan` or `/plan:` in the composer, drag a draft into the composer, or click “Reference this draft in chat” in the toolbar.
 - **Discussion drafts in the session panel.** The top-right session panel lists only the drafts this session has been involved with and shows each draft's open annotation count.
 - **Embedded HTML visualisations.** A draft or a chat message can reference a self-contained HTML file in the workspace with a `visualize` fence, shown as a sandboxed card that follows the host theme.
 - **Bilingual interface.** Interface copy, right-sidebar tab titles, and tool descriptions follow the DSH interface language setting. The bundled skill's listing description is localised as well, while its body and reference guides remain in one Chinese copy. Open panels update when the setting changes; Host-side tool descriptions and the skill description take effect from the next step or read.
@@ -31,7 +31,7 @@ Chinese interface labels are quoted as they appear on screen, with an English gl
 The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the Web client or a desktop build that includes it. It has no extra dependencies and no build step.
 
 - **Plugin market:** search for `dsh-discussion-and-plan` in the DSH plugin market, open its page, and install it.
-- **Built-in Discover:** turn on “自定义插件索引” (“custom plugin index”) under experimental plugins on the Plugins page, add `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json` as an index source under **插件 → 发现** (“Plugins → Discover”), then search for `dsh-discussion-and-plan` and install it.
+- **Built-in Discover:** in **Plugins**, find **Custom plugin indexes** under **Experimental plugins** and switch it on; then open **Discover**, choose **Add index source**, enter `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`, search for `dsh-discussion-and-plan`, and install it.
 - **Command line:**
 
   ```sh
@@ -39,15 +39,15 @@ The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the 
   ```
 
   Replace `<profile>` with the profile to install into, such as `desktop` or `web`.
-- **Local directory:** in the host's plugin manager, choose the add-plugin action (**插件 → 添加插件**, “Plugins → Add plugin”) and select this directory.
+- **Local directory:** in the host's plugin manager, choose the add-plugin action (**Plugins → Add plugin**) and select this directory.
 
-After installation, click “打开右侧边栏” (“open right sidebar”) at the top right of a session and choose “讨论区” (“Discussion area”) from the right sidebar's tab menu. The Discussion area also opens automatically when the model creates or updates a draft. Once the current session has been involved with a draft, the session panel in the top-right corner shows its “讨论草稿” (“Discussion drafts”) section.
+After installation, click “Open right sidebar” at the top right of a session and choose “Discussion area” from the right sidebar's tab menu. The Discussion area also opens automatically when the model creates or updates a draft. Once the current session has been involved with a draft, the session panel in the top-right corner shows its “Discussion drafts” section.
 
 ## User guide
 
 ### 1. Starting a discussion
 
-Ask the model in a session to use the “讨论与计划” (“discuss and plan”) skill and say what you want to discuss, for example:
+Ask the model in a session to use the `discuss-and-plan` skill and say what you want to discuss, for example:
 
 > Use the Discuss and Plan skill to design bulk uploads for our photo album. The connection drops after 10 of 12 photos upload. How should retries work when we reconnect? Let’s discuss it before changing any code.
 
@@ -59,18 +59,18 @@ The model maintains the draft's title and body; the interface shows the body as 
 
 The Discussion area header has two rows. The toolbar wraps in narrow panels.
 
-- On the first line, “全部草稿” (“All drafts”) opens the [draft library](#5-draft-library); to its right is the current draft's title, with a dot-pattern drag handle in front of it.
-- The second line shows the current workspace, the draft id, and the annotation toolbar. Click the draft id to copy it. The toolbar contains “文档级批注” (“document-level annotation”), “批注总览” (“annotation overview”), and “在会话中引用本草稿” (“reference this draft in this session”); the badge beside “批注总览” is the number of open annotations.
+- On the first line, “All drafts” opens the [draft library](#5-draft-library); to its right is the current draft's title, with a dot-pattern drag handle in front of it.
+- The second line shows the current workspace, the draft id, and the annotation toolbar. Click the draft id to copy it. The toolbar contains “Document-level annotation”, “Annotation overview”, and “Reference this draft in chat”; the badge beside “Annotation overview” is the number of open annotations.
 
-The body is read-only Markdown. Text quoted by an open text annotation carries a dotted underline in the brand colour and a round badge at the top right of the last line box of the quote; where several annotations share a place, the badge shows their count. A workspace with no drafts shows “这个工作区还没有讨论草稿” (“this workspace has no discussion drafts yet”); let the model start a discussion and the first draft appears.
+The body is read-only Markdown. Text quoted by an open text annotation carries a dotted underline in the brand colour and a round badge at the top right of the last line box of the quote; where several annotations share a place, the badge shows their count. A workspace with no drafts shows “This workspace has no discussion drafts yet”; let the model start a discussion and the first draft appears.
 
 ### 3. Adding annotations
 
 **Text annotations**
 
-1. Select the text you want to comment on in the body. An “批注” (“annotate”) button floats above the selection; the selected text can be at most 4,000 characters.
-2. Click “批注”, write your comment in the editor that appears, and click “保存批注” (“save annotation”) or press `Ctrl+Enter` (`⌘+Enter` on macOS). The comment can be at most 5,000 characters after trimming.
-3. Once saved, the text gets a dotted underline and a badge, and the “批注总览” count goes up.
+1. Select the text you want to comment on in the body. An “Annotate” button floats above the selection; the selected text can be at most 4,000 characters.
+2. Click “Annotate”, write your comment in the editor that appears, and click “Save annotation” or press `Ctrl+Enter` (`⌘+Enter` on macOS). The comment can be at most 5,000 characters after trimming.
+3. Once saved, the text gets a dotted underline and a badge, and the “Annotation overview” count goes up.
 
 ![Select “Upload the entire batch again”, add a comment suggesting a retry for failed photos only, save and hover over the badge](docs/media/annotate-en.gif)
 
@@ -78,8 +78,8 @@ An annotation is stored together with the text before and after the selection so
 
 **Document-level annotations**
 
-1. Click “文档级批注” (“document-level annotation”) in the toolbar to the right of the draft id.
-2. Write your comment on the whole draft and save it. Document-level annotations appear in the “文档级批注” group of the overview and put no badge in the body.
+1. Click “Document-level annotation” in the toolbar to the right of the draft id.
+2. Write your comment on the whole draft and save it. Document-level annotations appear in the “Document-level annotation” group of the overview and put no badge in the body.
 
 ### 4. Viewing and handling annotations
 
@@ -87,19 +87,19 @@ Hover over quoted text with a dotted underline or over a badge for about 0.2 sec
 
 ![The annotation card](docs/media/annotation-card-en.png)
 
-*The floating card shown when hovering over or clicking an annotation badge. It shows the quote, the comment, its time, and the “编辑” (“edit”) and “解决” (“resolve”) actions.*
+*The floating card shown when hovering over or clicking an annotation badge. It shows the quote, the comment, its time, and the “Edit” and “Resolve” actions.*
 
-- Click “编辑” (“edit”) in the card to change an open annotation, or “解决” (“resolve”) to mark it resolved. You can move the pointer into the card to work there; click outside it or press `Esc` to close it.
-- Once resolved in the body, card, or overview, the annotation disappears from the underline and badge in the body, and the notice at the bottom offers “撤销” (“undo”) for 5 seconds. An annotation resolved in the interface carries no resolution note.
-- Click “批注总览” in the toolbar to see every annotation at once.
+- Click “Edit” in the card to change an open annotation, or “Resolve” to mark it resolved. You can move the pointer into the card to work there; click outside it or press `Esc` to close it.
+- Once resolved in the body, card, or overview, the annotation disappears from the underline and badge in the body, and the notice at the bottom offers “Undo” for 5 seconds. An annotation resolved in the interface carries no resolution note.
+- Click “Annotation overview” in the toolbar to see every annotation at once.
 
 ![The annotation overview](docs/media/annotation-overview-en.png)
 
 *Two annotations are open. Choose “Locate” on the first to return to option A. The question about mobile data applies to the whole draft, so it appears under “Document-level annotation”.*
 
-Open entries in the overview offer “定位” (“locate”), “编辑”, and “解决”; resolved entries can still be located while their source text is found. “定位” closes the overview, scrolls to the source, and highlights it briefly. Press `Esc` to close the overview.
+Open entries in the overview offer “Locate”, “Edit”, and “Resolve”; resolved entries can still be located while their source text is found. “Locate” closes the overview, scrolls to the source, and highlights it briefly. Press `Esc` to close the overview.
 
-Once the model has handled an annotation and marked it resolved, it likewise no longer appears in the body marks or the open list. An annotation whose source can no longer be found after a draft update is kept and marked “原文已变更” in the overview.
+Once the model has handled an annotation and marked it resolved, it likewise no longer appears in the body marks or the open list. An annotation whose source can no longer be found after a draft update is kept and marked “Source text changed” in the overview.
 
 ### 5. Draft library
 
@@ -107,28 +107,28 @@ Once the model has handled an annotation and marked it resolved, it likewise no 
 
 *The draft library: each draft is a card showing its title, a body summary, the relative update time, and the number of open annotations.*
 
-Click “全部草稿” at the top left of the Discussion area to open the library.
+Click “All drafts” at the top left of the Discussion area to open the library.
 
-- The top right reads “讨论区 · N 份草稿” (“Discussion area · N drafts”). The search box matches draft titles and full bodies and filters as you type.
-- The filter row has “全部” (“all”), “有未解决批注” (“with open annotations”), and “本会话” (“this session”), each with a count. “本会话” contains only the drafts this session has been involved with.
-- Click a card to open that draft's body at the top; click “返回正文” (“back to body”) to return to where you were reading. A draft card can also be dragged to the session composer to insert a draft reference.
+- The top right reads “Discussion area · Drafts: N”. The search box matches draft titles and full bodies and filters as you type.
+- The filter row has “All”, “Open annotations”, and “This session”, each with a count. “This session” contains only the drafts this session has been involved with.
+- Click a card to open that draft's body at the top; click “Back to draft” to return to where you were reading. A draft card can also be dragged to the session composer to insert a draft reference.
 
 ### 6. Referencing a draft in a session
 
-You can insert a reference chip showing a draft's title in the session composer. On sending, the chip becomes `讨论草稿《标题》（id：d-xxxx）` in the Chinese interface or `Discussion draft “标题” (id: d-xxxx)` in the English interface, and you can add your own words around it.
+You can insert a reference chip showing a draft's title in the session composer. On sending, the chip becomes `Discussion draft “Title” (id: d-xxxx)` in the English interface, and you can add your own words around it.
 
-- **Pick with `/plan`.** Type `/plan` in the composer and the “讨论草稿” group of the candidate menu lists every draft in the workspace; type `/plan:` and keep typing to filter by title or draft id fragment. Pick one with the arrow keys or the mouse and the typed text turns into a reference chip in place.
-- **Press Enter directly.** With the candidate menu closed, typing `/plan:<full id>` or `/plan:<unique title>` and pressing Enter also turns it into a reference chip; when nothing or several drafts match, a notice appears and the input is kept. When the whole line is just `/plan`, Enter is handled by the host's built-in “规划 plan” command.
-- **Use the toolbar button.** Click “在会话中引用本草稿” to insert the current draft at the caret of the current session's composer.
+- **Pick with `/plan`.** Type `/plan` in the composer and the “Discussion drafts” group of the candidate menu lists every draft in the workspace; type `/plan:` and keep typing to filter by title or draft id fragment. Pick one with the arrow keys or the mouse and the typed text turns into a reference chip in place.
+- **Press Enter directly.** With the candidate menu closed, typing `/plan:<full id>` or `/plan:<unique title>` and pressing Enter also turns it into a reference chip; when nothing or several drafts match, a notice appears and the input is kept. When the whole line is just `/plan`, Enter is handled by the host's built-in plan command.
+- **Use the toolbar button.** Click “Reference this draft in chat” to insert the current draft at the caret of the current session's composer.
 - **Drag.** Drag a card from the draft library, the title row in the Discussion area (or the dot-pattern handle in front of it), or a draft row in the session panel into the composer; on release the reference is inserted at the composer's current caret.
 
 Click a reference chip in the composer to open its draft again on the right. Only drafts from the same workspace are accepted.
 
 ### 7. Session panel and automatic refresh
 
-- The “讨论草稿” section of the top-right session panel lists the drafts this session has been involved with, most recent first. Each row shows its open annotation count at the end when there are any. Clicking a row opens that draft on the right and dismisses the session panel; the list shows five rows by default and can be expanded.
+- The “Discussion drafts” section of the top-right session panel lists the drafts this session has been involved with, most recent first. Each row shows its open annotation count at the end when there are any. Clicking a row opens that draft on the right and dismisses the session panel; the list shows five rows by default and can be expanded.
 - When the model creates or actually updates a draft in the session you are viewing, the Discussion area opens on the right and switches to that draft; work in a background session does not interrupt the current page.
-- While a new or edited annotation has unsaved input, switching to another draft is held back with a notice so you can choose “留在这里” (“stay here”) or “丢弃并查看” (“discard and view”). An update to the same draft refreshes only the body and keeps your input where possible. For the full rules, see [Polling, auto-open, and acknowledgement](docs/DETAIL.md#polling-auto-open-and-acknowledgement) in DETAIL.md.
+- While a new or edited annotation has unsaved input, switching to another draft is held back with a notice so you can choose “Stay here” or “Discard and view”. An update to the same draft refreshes only the body and keeps your input where possible. For the full rules, see [Polling, auto-open, and acknowledgement](docs/DETAIL.md#polling-auto-open-and-acknowledgement) in DETAIL.md.
 
 ### 8. How the model reads and handles annotations
 
@@ -140,7 +140,7 @@ Once the model records this decision and resolves the annotation, it appears und
 
 The bundled skill specifies that, at the start of each round, the model calls `discussion_read` for the draft body and then `discussion_list_comments` for every open annotation, including document-level ones. After writing the outcome into the draft, the model calls `discussion_resolve_comments` to mark the annotations it handled resolved with a short note; annotations not yet handled or still in disagreement stay open. Resolved annotations are no longer returned to the model.
 
-The five model tools are `discussion_create`, `discussion_read`, `discussion_update`, `discussion_list_comments`, and `discussion_resolve_comments`. Reply in the next round, or simply say “看一下草稿里的批注并处理” (“look at the annotations in the draft and handle them”), and the model reads them as the skill describes. How the skill runs a discussion (one question at a time, batch questions, recording decisions and proposals, when to ask for review, and what happens after approval) is described under [Bundled skill](docs/DETAIL.md#bundled-skill) in DETAIL.md.
+The five model tools are `discussion_create`, `discussion_read`, `discussion_update`, `discussion_list_comments`, and `discussion_resolve_comments`. Reply in the next round, or simply say “look at the annotations in the draft and handle them”, and the model reads them as the skill describes. How the skill runs a discussion (one question at a time, batch questions, recording decisions and proposals, when to ask for review, and what happens after approval) is described under [Bundled skill](docs/DETAIL.md#bundled-skill) in DETAIL.md.
 
 ### 9. Embedded HTML visualisations
 
@@ -157,7 +157,7 @@ A self-contained HTML page can be embedded as a card in a draft or a chat messag
   ```
   ````
 
-The Discussion area immediately renders a valid fence as an expandable card; a chat message keeps the code block while streaming and switches to the card once settled. The page runs in a sandbox, follows the host's light and dark themes, cannot reach the network, and does not send its interaction state back to the model. The card fits its content, showing “展开” (“expand”) only when the page is taller than 360 pixels. The same page in the Discussion area and in a chat message runs as two independent instances that do not synchronise. File locations, path validation, and sandbox rules are under [Embedded HTML visualisations](docs/DETAIL.md#embedded-html-visualisations) in DETAIL.md.
+The Discussion area immediately renders a valid fence as an expandable card; a chat message keeps the code block while streaming and switches to the card once settled. The page runs in a sandbox, follows the host's light and dark themes, cannot reach the network, and does not send its interaction state back to the model. The card fits its content, showing “Expand” only when the page is taller than 360 pixels. The same page in the Discussion area and in a chat message runs as two independent instances that do not synchronise. File locations, path validation, and sandbox rules are under [Embedded HTML visualisations](docs/DETAIL.md#embedded-html-visualisations) in DETAIL.md.
 
 ### Data storage and backups
 
