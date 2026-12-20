@@ -30,16 +30,14 @@ Interface labels in this guide are quoted as they appear in the English interfac
 
 The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the Web client or a desktop build that includes it. It has no extra dependencies and no build step.
 
-- **Plugin market:** search for `dsh-discussion-and-plan` in the DSH plugin market, open its page, and install it.
-- **Built-in Discover:** in **Plugins**, find **Custom plugin indexes** under **Experimental plugins** and switch it on; then open **Discover**, choose **Add index source**, enter `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`, search for `dsh-discussion-and-plan`, and install it.
-- **Command line:**
+- **Install from GitHub:** in the add-plugin dialog of the DSH plugin manager (**Plugins → Add plugin**), enter the repository address `https://github.com/Z-Puyu/dsh-discussion-and-plan` and install it. You can also use the command line:
 
   ```sh
-  dsh plugin --profile <profile> add dsh-discussion-and-plan
+  dsh plugin --profile <profile> add github:Z-Puyu/dsh-discussion-and-plan
   ```
 
-  Replace `<profile>` with the profile to install into, such as `desktop` or `web`.
-- **Local directory:** in the host's plugin manager, choose the add-plugin action (**Plugins → Add plugin**) and select this directory.
+  Replace `<profile>` with the profile to install into, such as `desktop` or `web`. To pin a specific commit or tag, append `#<commit or tag>` to the address.
+- **Install from a local directory:** in the host's plugin manager, choose the add-plugin action (**Plugins → Add plugin**) and select this directory.
 
 After installation, click “Open right sidebar” at the top right of a session and choose “Discussion area” from the right sidebar's tab menu. The Discussion area also opens automatically when the model creates or updates a draft. Once the current session has been involved with a draft, the session panel in the top-right corner shows its “Discussion drafts” section.
 

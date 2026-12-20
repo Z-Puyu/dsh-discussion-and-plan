@@ -30,16 +30,14 @@
 
 插件要求 DSH `>=0.3.0-rc.1 <0.4.0`（DSH 0.3 系列），需要 Web 客户端或内置它的桌面端。插件没有额外依赖，也不需要构建步骤。
 
-- **插件市场：** 在 DSH 的插件市场中搜索 `dsh-discussion-and-plan`，打开插件页面并安装。
-- **内置发现页：** 在插件页的“实验性插件”中打开“自定义插件索引”，然后到 **插件 → 发现** 的索引源中添加 `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`，再搜索 `dsh-discussion-and-plan` 并安装。
-- **命令行：**
+- **从 GitHub 安装：** 在 DSH 插件管理器的添加插件对话框中输入仓库地址 `https://github.com/Z-Puyu/dsh-discussion-and-plan` 并安装。也可以用命令行：
 
   ```sh
-  dsh plugin --profile <profile> add dsh-discussion-and-plan
+  dsh plugin --profile <profile> add github:Z-Puyu/dsh-discussion-and-plan
   ```
 
-  把 `<profile>` 换成要安装的 profile，例如 `desktop` 或 `web`。
-- **本地目录：** 在宿主插件管理中选择添加插件（**插件 → 添加插件**），选中本目录。
+  把 `<profile>` 换成要安装的 profile，例如 `desktop` 或 `web`。需要固定某个提交或标签时，在地址后加上 `#<提交或标签>`。
+- **从本地目录安装：** 在宿主插件管理中选择添加插件（**插件 → 添加插件**），选中本目录。
 
 安装后，点击会话右上角的“打开右侧边栏”，在右侧边栏的标签菜单中选择“讨论区”。模型创建或更新草稿时，讨论区也会自动打开。右上角会话面板在本次会话涉及草稿后出现“讨论草稿”区。
 
