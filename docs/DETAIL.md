@@ -1,8 +1,10 @@
-# Discussion area: features and behavior
+# Discussion area: features and behaviour
 
 **English** | [简体中文](DETAIL.zh.md)
 
-This document describes the behavior of the Discussion area plugin (package `@local/dsh-discussion-plan`, version 0.1.0). It is written for people who use the plugin and for developers who build on it. For installation and a quick start, see [README.md](../README.md); for release history, see [CHANGELOG.md](../CHANGELOG.md).
+This document describes the behaviour of the Discussion area plugin (package `@local/dsh-discussion-plan`, version 0.1.0). It is written for people who use the plugin and for developers who build on it. For installation and a quick start, see [README.md](../README.md); for release history, see [CHANGELOG.md](../CHANGELOG.md).
+
+_Interface labels are quoted in Simplified Chinese as they appear on screen because the plugin interface is currently Chinese only; an English gloss follows at first mention._
 
 ## Terminology
 
@@ -21,7 +23,7 @@ Discussion data belongs to a workspace, not to an individual session. Model tool
 
 1. If a workspace in the host's workspace registry has the current session id in its `sessionIds`, that workspace is used.
 2. Otherwise the session's working directory is determined: the host's working directory service is tried first, then the `cwd` of the calling agent's session, then the `cwd` the host's session service reports for that session.
-3. The directory is matched against the workspace registry. A registered workspace contributes its registered information. Otherwise the directory is canonicalized (symbolic links resolved, falling back to an absolute path) and its base name becomes the title.
+3. The directory is matched against the workspace registry. A registered workspace contributes its registered information. Otherwise the directory is canonicalised (symbolic links resolved, falling back to an absolute path) and its base name becomes the title.
 
 Missing session information raises `INVALID_INPUT`; an undetermined working directory raises `WORKSPACE_UNRESOLVED`. Neither case writes data.
 
@@ -59,7 +61,7 @@ An annotation is not tied to a fixed offset. It is located again in the latest b
 2. If the quoted text occurs once, it is located directly. If it occurs more than once, the highest score must be greater than zero and must not tie with the runner-up; otherwise the annotation is treated as not found and no position is guessed.
 3. After the body changes, an annotation that cannot be located is kept and marked “原文已变更” (“source text changed”), and the “定位原文” (“locate source”) action is no longer offered. Resolved annotations follow the same rules.
 
-Choosing “定位原文” scrolls to the passage and highlights it in the accent color for about 1.4 seconds. Open annotations stay highlighted in the body through the CSS Custom Highlight API. A browser without that API simply shows no highlights; everything else keeps working.
+Choosing the locate-source action (“定位原文”) scrolls to the passage and highlights it in the accent colour for about 1.4 seconds. Open annotations stay highlighted in the body through the CSS Custom Highlight API. A browser without that API simply shows no highlights; everything else keeps working.
 
 If the model changes the body while the user is writing an annotation, the editor keeps the written text and the quoted passage, shows “正文已被更新。请取消后重新选中文字再批注。” (“the body has been updated; cancel and select the text again”), and disallows saving. Outside an open editor, any old selection is discarded and must be made again.
 
@@ -67,7 +69,7 @@ If the model changes the body while the user is writing an annotation, the edito
 
 The plugin registers five tools on the `tools` service, implemented in [src/tools.js](../src/tools.js). Tool names use underscores. Tools return plain text, require arguments to match the declared JSON schema, and reject undeclared fields.
 
-| Tool | Parameters | Behavior |
+| Tool | Parameters | Behaviour |
 | --- | --- | --- |
 | `discussion_create` | `title` (required), `content` (optional, defaults to empty) | Creates a draft in the current workspace and returns its title, id, and a hint for later references. Records it in the session draft list and produces an auto-open event. |
 | `discussion_read` | `ref` (optional) | Returns the title, id, update time, and full body without annotations. Records the draft in the session draft list. |
@@ -92,7 +94,7 @@ The eight Simplified Chinese reference guides shipped with the skill:
 - [Software planning](../skills/discuss-and-plan/references/disciplines/software.md)
 - [Diagrams](../skills/discuss-and-plan/references/visualizations/diagrams.md)
 - [Images and illustrations](../skills/discuss-and-plan/references/visualizations/images.md)
-- [Interactive visualizations](../skills/discuss-and-plan/references/visualizations/interactive.md)
+- [Interactive visualisations](../skills/discuss-and-plan/references/visualizations/interactive.md)
 - [Interface wireframes and sketches](../skills/discuss-and-plan/references/visualizations/interface.md)
 - [Terminal interface sketches](../skills/discuss-and-plan/references/visualizations/terminal.md)
 
@@ -106,11 +108,11 @@ The skill is a workflow guide for the model, not a rule the plugin enforces. It 
 - The discussion area renders Markdown only. Images, diagrams, and interactive samples are saved as workspace files, and the draft gives their workspace-relative paths in inline code for the user to open from the host's file panel. Mermaid stays a code block; HTML is not embedded or executed.
 - After the user approves, keep using the same draft to tidy the final scope, decisions, remaining uncertainty, and next steps, and implement only what was approved.
 
-## Interface behavior
+## Interface behaviour
 
 The client lives in [client.js](../client.js) and is registered through the DSH module loader. It depends only on React and the host's public slots and services. All interface copy is Simplified Chinese and does not follow the host language.
 
-### Right-sidebar “讨论区” tab
+### Discussion area tab in the right sidebar (“讨论区”)
 
 When the host provides `sidebarRightTabs`, the client registers the tab type `discussion-plan` with the title “讨论区”, sets `keepMounted: true`, and renders its content in the `sidebar.right.pane.tab` slot.
 
@@ -121,7 +123,7 @@ When the host provides `sidebarRightTabs`, the client registers the tab type `di
 - **Annotation list**: open annotations come first, with their count. Each card shows the quoted text (clamped to four lines when long), the annotation body, the creation time, and either “定位原文” (“locate source”) or “原文已变更” (“source text changed”). When resolved annotations exist, a “已解决 N 条” (“N resolved”) toggle sits at the bottom; expanding it shows resolved annotations with their resolution notes. It is collapsed by default.
 - **Annotation editor**: selecting non-empty text in the body brings up “已选中 N 字” (“N characters selected”) and a “批注” (“annotate”) button at the bottom, where N counts Unicode code points. The editor shows the quoted text, an auto-focused input area, “取消” (“cancel”), and “保存批注” (“save annotation”). Empty text cannot be saved; Esc cancels. While saving, the button is disabled and reads “保存中…” (“saving…”). A failed save keeps the input and shows the error. A successful save clears the editor and the browser selection and refreshes the view immediately from the response.
 
-### “讨论草稿” section in the session panel
+### Discussion drafts section in the session panel (“讨论草稿”)
 
 The client registers a section in the `conversation.session.panel.section` slot with id `discussion-plan.drafts`, order 150, and the label “讨论草稿” (“Discussion drafts”). In the `conversation.session.panel.section.actions` slot it shows how many drafts the session has in its list.
 
@@ -130,12 +132,12 @@ The client registers a section in the `conversation.session.panel.section` slot 
 - Each row shows a conversation icon and the draft title. When the draft has open annotations, their count appears at the trailing end.
 - Clicking a row calls `sidebarRight.openTab` to open the discussion tab on the right and select that draft, and calls the dismiss callback supplied by the host to close the floating panel.
 
-### Polling, auto-open, and acknowledgment
+### Polling, auto-open, and acknowledgement
 
 The browser polling hub (`createHub`) follows the session currently mounted in the host's right sidebar. While the page is visible it requests `GET /discussion/state` every 900 milliseconds. A hidden page does not poll and syncs and refreshes immediately when it becomes visible again. Switching the mounted session fetches state for the new session immediately.
 
 - **Snapshot freshness**: every state snapshot carries a monotonically increasing `seq`. When a response arrives for a session that has since been replaced, or with a sequence number lower than the one already applied, the snapshot is discarded. A late poll therefore cannot overwrite newer data applied from a POST response.
-- **Auto-open**: when the snapshot's `autoOpen` sequence number is greater than the one already processed for the session, the interface calls `sidebarRight.openTab('discussion-plan', { params: { draftId } })`. On success it records the processed sequence number and sends `POST /discussion/ack` with the session id and event sequence number. Host clears only the event with the matching sequence number. If opening fails, the cursor does not advance and the next poll tries again. If the acknowledgment request fails, this page does not open the draft again; the event stays in Host and fires again when the page is reloaded.
+- **Auto-open**: when the snapshot's `autoOpen` sequence number is greater than the one already processed for the session, the interface calls `sidebarRight.openTab('discussion-plan', { params: { draftId } })`. On success it records the processed sequence number and sends `POST /discussion/ack` with the session id and event sequence number. Host clears only the event with the matching sequence number. If opening fails, the cursor does not advance and the next poll tries again. If the acknowledgement request fails, this page does not open the draft again; the event stays in Host and fires again when the page is reloaded.
 - **Current session only**: only the session currently mounted in the right sidebar is processed. When the model creates or updates a draft in a background session, the event stays under that session and does not interrupt the current page; it opens when that session is mounted again. Each session keeps only its latest pending event, so a new event for the same session replaces an older unacknowledged one.
 - **What does not auto-open**: reading the body, listing open annotations, adding annotations, resolving annotations, and merely recording involvement. They still increase the sequence number when they actually change data, so other pages showing a session in the same workspace refresh on their next poll.
 - **Errors and retry**: when the first load fails, the tab shows “讨论区暂时读不出来” (“the discussion area cannot be read right now”), the error message, and a “重试” (“retry”) button. When a refresh fails after content has loaded, the old content stays and a banner at the top reads “暂时无法刷新，稍后会自动重试。” (“refresh temporarily unavailable; retrying automatically”). The next poll retries, and a successful refresh clears the banner.
@@ -191,7 +193,7 @@ Each workspace has one data file: `<workspace>/.dsh/discussion/store.json`. Its 
 
 ### Limits
 
-| Item | Limit | Behavior when exceeded |
+| Item | Limit | Behaviour when exceeded |
 | --- | --- | --- |
 | Draft title | 1 to 200 characters after trimming | `INVALID_INPUT` |
 | Draft body | up to 400 KB of UTF-8 | `INVALID_INPUT` |
@@ -199,7 +201,7 @@ Each workspace has one data file: `<workspace>/.dsh/discussion/store.json`. Its 
 | Annotation body | 1 to 5000 characters after trimming | `INVALID_INPUT` |
 | Resolution note | up to 1000 characters after trimming | truncated to 1000 characters |
 | `before` and `after` | keep only the last and first 200 characters respectively | truncated |
-| Data file | up to 2 MB after serialization | `STORE_TOO_LARGE`, nothing saved |
+| Data file | up to 2 MB after serialisation | `STORE_TOO_LARGE`, nothing saved |
 | HTTP request body | up to 512 KB | `INVALID_INPUT` |
 
 ### Writes and corruption handling
@@ -242,7 +244,7 @@ Any other unexpected error returns 500, with the error code taken from the error
 
 ## Host dependencies and fallbacks
 
-- [package.json](../package.json) declares the package name `@local/dsh-discussion-plan`, version `0.1.0`, `private: true`, the MIT license, and the icon. `dsh.bundle.patch` points to [cordis.patch.yml](../cordis.patch.yml), which inserts this plugin under the id `discussion-plan`. `dsh.client` declares a web client loaded immediately that injects `@deepseek-ai/dsh-client-ui-slots`, `@deepseek-ai/dsh-client-ui-sidebar-right`, and `@deepseek-ai/dsh-client-ui-session-panel`. `engines.dsh` is `>=0.3.0-rc.1 <0.4.0`.
+- [package.json](../package.json) declares the package name `@local/dsh-discussion-plan`, version `0.1.0`, `private: true`, the MIT licence, and the icon. `dsh.bundle.patch` points to [cordis.patch.yml](../cordis.patch.yml), which inserts this plugin under the id `discussion-plan`. `dsh.client` declares a web client loaded immediately that injects `@deepseek-ai/dsh-client-ui-slots`, `@deepseek-ai/dsh-client-ui-sidebar-right`, and `@deepseek-ai/dsh-client-ui-session-panel`. `engines.dsh` is `>=0.3.0-rc.1 <0.4.0`.
 - The Host entry [index.js](../index.js) depends on the `tools` service. HTTP routes are mounted when `webServer` is available, and the skill is registered when `skills` is available; a missing service only leaves that part unmounted.
 - The client depends on `slots`. The right-sidebar tab is registered only when the host provides `sidebarRightTabs.register`. Auto-open relies on `sidebarRight.openTab` and `sidebarRight.mounted`; when the service is unavailable, opening fails and the event stays in the data for retry. The plugin does not depend on better-sidebar or a context statistics plugin.
 - The name, description, and detail document of the plugin manager entry come from [locale/zh.json](../locale/zh.json) and [locale/en.json](../locale/en.json). The Chinese entry points to this document's Chinese version [DETAIL.zh.md](DETAIL.zh.md); the English entry points to [DETAIL.md](DETAIL.md).
@@ -285,6 +287,6 @@ node --test test/*.test.mjs
 - [test/host.test.mjs](../test/host.test.mjs): draft and annotation rules, auto-open events, draft resolution, file persistence, serial writes, workspace isolation, and the tool surface.
 - [test/http.test.mjs](../test/http.test.mjs): HTTP routes, same-origin checks, and error responses.
 - [test/client.test.mjs](../test/client.test.mjs): client module id, Markdown parsing, and annotation anchoring.
-- [test/skills.test.mjs](../test/skills.test.mjs): skill registration, completeness of the reference guides, package manifest, icon, and localized detail paths.
+- [test/skills.test.mjs](../test/skills.test.mjs): skill registration, completeness of the reference guides, package manifest, icon, and localised detail paths.
 
 Rendered UI, polling, and the auto-open flow depend on a real DSH window. They are outside the automated tests and need to be checked by hand in the installed host.
