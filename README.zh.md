@@ -30,6 +30,13 @@
 
 插件要求 DSH `>=0.3.0-rc.1 <0.4.0`（DSH 0.3 系列），需要 Web 客户端或内置它的桌面端。插件没有额外依赖，也不需要构建步骤。
 
+- **从 npm 安装：** 在 DSH 插件管理器的添加插件对话框中输入包名 `dsh-discussion-and-plan` 并安装。也可以用命令行：
+
+  ```sh
+  dsh plugin --profile <profile> add dsh-discussion-and-plan
+  ```
+
+  把 `<profile>` 换成要安装的 profile，例如 `desktop` 或 `web`。当前版本是预发布版 `1.0.0-beta`；要固定到这个版本，写成 `dsh-discussion-and-plan@1.0.0-beta`。
 - **从 GitHub 安装：** 在 DSH 插件管理器的添加插件对话框中输入仓库地址 `https://github.com/Z-Puyu/dsh-discussion-and-plan` 并安装。也可以用命令行：
 
   ```sh

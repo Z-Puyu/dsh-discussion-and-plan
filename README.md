@@ -30,6 +30,13 @@ Interface labels in this guide are quoted as they appear in the English interfac
 
 The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the Web client or a desktop build that includes it. It has no extra dependencies and no build step.
 
+- **Install from npm:** in the add-plugin dialog of the DSH plugin manager, enter the package name `dsh-discussion-and-plan` and install it. You can also use the command line:
+
+  ```sh
+  dsh plugin --profile <profile> add dsh-discussion-and-plan
+  ```
+
+  Replace `<profile>` with the profile to install into, such as `desktop` or `web`. The current version is the pre-release `1.0.0-beta`; to pin it, write `dsh-discussion-and-plan@1.0.0-beta`.
 - **Install from GitHub:** in the add-plugin dialog of the DSH plugin manager (**Plugins → Add plugin**), enter the repository address `https://github.com/Z-Puyu/dsh-discussion-and-plan` and install it. You can also use the command line:
 
   ```sh
