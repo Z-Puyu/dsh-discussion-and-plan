@@ -61,6 +61,9 @@
     "build": "node scripts/build-client.mjs",
     "test": "node scripts/build-client.mjs && node --test --test-isolation=none test/*.test.mjs"
   },
+  "dependencies": {
+    "js-yaml": "^5.3.0"
+  },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-markdown": "^6.5.3",
