@@ -2,7 +2,7 @@
 
 [English](DETAIL.md) | **简体中文**
 
-本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 1.0.0-beta）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
+本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 1.1.0-beta）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
 
 ## 术语
 
@@ -34,9 +34,10 @@
 ## 草稿规则
 
 - **新建**：标题去掉首尾空白后不能为空，最多 200 个字符；正文可以为空，UTF-8 编码最多 400 KB。id 由 `d-` 加 8 位十六进制数组成。新草稿排在工作区草稿列表的最前，并写入创建者的涉及列表。新建总会为创建者的会话产生自动打开事件。
-- **读取**：按下面的规则定位草稿，把草稿记入读取者的涉及列表。工具返回标题、id、ISO 格式的更新时间和完整正文，不返回批注。
-- **更新**：标题和正文至少传入一个，传入的内容整体替换对应字段。只传标题时正文不变，只传正文时标题不变。传入的值与当前值相同视为没有变化，不更新时间、不调整顺序、不递增序号，也不产生自动打开事件。有实际变化时更新更新时间，把草稿移到草稿列表最前，记入操作者的涉及列表，并产生自动打开事件。
-- **顺序与时间**：`updatedAt` 只反映标题或正文的实际更新。新建或实际更新的草稿排在草稿列表最前；添加批注不改变草稿的更新时间和位置。
+- **读取**：按下面的规则定位草稿，把草稿记入读取者的涉及列表。模型工具 `discussion_read` 返回标题、id、更新时间、正文（正文未变时省略全文）和当前未解决批注，规则见下文“模型工具”。
+- **更新**：标题和正文至少传入一个，传入的内容整体替换对应字段。只传标题时正文不变，只传正文时标题不变。传入的值与当前值相同视为没有变化，不更新时间、不调整顺序、不递增序号，也不产生自动打开事件。模型更新正文时有实际变化则更新更新时间、把草稿移到最前、记入操作者的涉及列表并产生自动打开事件；用户从界面手动保存正文时不置顶、不产生自动打开事件。
+- **顺序与时间**：`updatedAt` 只反映标题或正文的实际更新。新建或模型更新的草稿排在草稿列表最前；用户手动编辑保存与添加批注不改变草稿在列表中的位置。
+- **版本跟踪**：每份草稿带 `contentRev`（正文每次实际变化加 1，空初始正文为 0）和 `agentSeen`（对象，按会话 id 记录该会话模型最近一次读取或写入时的 `contentRev`）。模型新建、成功写入或 `discussion_read` 返回时更新本会话的 `agentSeen[sessionId]`；用户通过浏览器接口保存正文只递增 `contentRev`，不修改 `agentSeen`。用于给模型生成变更 diff 的上次全文快照只保存在 Host 的 `DiscussionService` 内存中（按工作区路径、草稿 id 和会话 id 记录，最多缓存 64 份），不写入 `store.json`；进程重启后没有快照时只回最新全文、省略 diff。
 - 草稿不能删除或归档，也没有草稿级版本历史。标题可以更新，id 始终不变。
 
 ### 定位草稿
@@ -59,13 +60,13 @@
 
 ### 定位与失效
 
-批注不绑定固定偏移量，而是靠引用原文和前后文在最新正文中重新定位。实现在 [client.js](../client.js) 的 `locateQuote`：
+批注不绑定固定偏移量，而是靠引用原文和前后文在最新正文中重新定位。客户端在源码 `src/client/app.js` 与 `src/client/editor.js` 中实现（打包进根目录 `client.js`），核心匹配函数 `locateQuote` 与封装 `locateInDraft`：
 
-1. 界面在渲染后的正文纯文本中查找选中原文的所有出现位置，按前后文逐字符匹配的数量计分，取分数最高的位置。
+1. 手动编辑在同屏 Live Preview 中进行，新文字批注的 `quote`、`before`、`after` 直接取自 Markdown 源码选区片段（可能带 `**` 等标记，模型可直接对照正文理解）。定位时先在最新 `draft.content` 源码中查找 `quote` 的所有出现位置，按前后文逐字符匹配的数量计分，取分数最高的位置。
 2. 选中原文只出现一次时直接定位。出现多次时，最高分必须大于零且不与第二名并列，否则视为找不到，不猜测位置。
-3. 正文更新后找不到位置的批注仍然保留，界面标为“原文已变更”，不再提供“定位原文”。文档级批注不参与定位。已解决批注使用同一规则。
+3. 若源码中找不到（例如旧版本保存的不含标记的纯文本引文跨越了 `**` 标记，或用户手动编辑改写了被批注的文字），回退使用 `stripMarkdownForAnchor` 剥去 Markdown 标记并记录纯文本字符对应的源码下标，在纯文本投影中再跑一次 `locateQuote` 后映射回源码区间。仍找不到时批注保留并进入“未定位原文”分组，界面标为“原文已变更”；`discussion_read` 仍会把它的 `quote` 和批注内容返回给模型。文档级批注不参与定位，已解决批注使用同一规则。
 
-正文渲染时，被未解决文字批注命中的文字会包在 `.dsp-mark` 元素里，默认显示虚线下划线，不铺常驻底色；悬停或对应浮卡打开时显示浅色底并变为实线。定位批注会滚动到该处，并用强调色高亮约 1.8 秒。定位与编辑期间的临时高亮使用 CSS Custom Highlight API；浏览器不支持时只是不显示临时高亮，其余功能不受影响。
+Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMirror 的 `Decoration.mark` 包成 `.dsp-mark` 元素并带 `data-comment-ids` 属性（重叠批注先切分再合并属性），默认显示虚线下划线，不铺常驻底色；悬停或对应浮卡打开时显示浅色底并变为实线。定位批注会滚动到该处、选中对应源码区间并加 `.dsp-mark-focus` 背景色约 1.8 秒；正在编写的批注引文区间用 `.dsp-mark-editing` 标出。
 
 保存新的文字批注前，界面会用引用原文与前后文在最新正文中试定位一次。若这段文字在正文中出现多次且前后文无法区分（例如很长的重复行），界面不提交批注，保留输入并提示无法唯一定位，提供“存为文档级批注”或取消后扩大选区。这样不会产生一条刚保存就显示“未定位原文”的文字批注。
 
@@ -78,14 +79,14 @@
 | 工具 | 参数 | 行为 |
 | --- | --- | --- |
 | `discussion_create` | `title`（必填）、`content`（可选，默认空） | 在当前工作区新建草稿，返回标题、id 与后续引用提示。记入涉及列表并产生自动打开事件。 |
-| `discussion_read` | `ref`（可选） | 返回标题、id、更新时间和完整正文，不返回批注。记入涉及列表。 |
-| `discussion_update` | `ref`、`title`、`content`（均可选，后两者至少一个，`content` 为完整 Markdown） | 保存实际变化，返回是否更新。有变化时记入涉及列表并产生自动打开事件。 |
+| `discussion_read` | `ref`（可选）、`full`（可选，布尔值） | 一次返回标题、id、更新时间、正文状态和当前全部未解决批注（来自同一次数据快照）。若 `agentSeen[sessionId]` 与 `contentRev` 相等（正文自本会话模型上次读取或写入后未变），省略正文全文并说明“正文未变化”；不等时返回“正文已被修改”提示、相对本会话上次所读版本的行级 diff（`src/diff.js` 生成，有缓存快照且中间改动不超过 400 行时提供）和最新完整正文。传 `full: true` 时强制返回完整正文（供上下文压缩后对齐底稿）。调用后把本会话 `agentSeen` 推进到当前 `contentRev`。记入涉及列表。 |
+| `discussion_update` | `ref`、`title`、`content`（均可选，后两者至少一个，`content` 为完整 Markdown） | 保存实际变化并触发右侧讨论区刷新/打开。写入正文前检查防覆盖保护：若当前会话的 `agentSeen[sessionId]` 与草稿 `contentRev` 不一致（说明自模型上次读取后用户手动改过正文），拒绝写入并返回 `【未写入】` 文本提示先调用 `discussion_read` 合并用户改动（不设强制覆盖参数）。成功写入后同步推进本会话 `agentSeen` 与 `contentRev`。 |
 | `discussion_list_comments` | `ref`（可选） | 列出未解决批注的 id、选中的原文和批注内容；文档级批注输出为“文档级批注”。没有时返回提示。记入涉及列表。 |
 | `discussion_resolve_comments` | `ref`（可选）、`comment_ids`（必填，字符串数组）、`note`（可选） | 把其中未解决的批注标为已解决并附上说明，返回已解决、原本已解决、未找到三类 id。有批注被解决时记入涉及列表。 |
 
 没有列出全部草稿的工具。同一会话通常只讨论一个话题；换一个会话继续时，用户把草稿 id 或标题告诉模型即可，讨论区顶部可以复制 id。
 
-`discussion_read` 和 `discussion_list_comments` 分开，是因为用户可能只改了正文，也可能只留了批注，分开读取才能分辨这一轮该先看哪一部分。`discussion_resolve_comments` 只改批注状态，不改正文；正文只能由 `discussion_create` 或 `discussion_update` 写入。
+`discussion_read` 合并返回正文与未解决批注，避免模型分两次非原子调用之间正文又变、读到旧正文配新批注，也避免漏调批注工具。`discussion_list_comments` 仍保留可用（例如只想查看批注而不改变模型正文已读游标时）。`discussion_resolve_comments` 只改批注状态，不改正文；正文由 `discussion_create`、`discussion_update`（模型）或 `POST /discussion/draft/update`（用户手动编辑）写入。版本号比较按会话隔离，因此同一草稿被多个会话讨论时，A 会话写过正文不会让 B 会话误判为“已有最新全文”。
 
 ## 内置技能
 
@@ -110,15 +111,16 @@
 
 - 规划期间不实施项目的任何部分，只有用户明确要求开始后才动手；规划可以停在讨论阶段。
 - 默认一次只问一个最有价值的问题；用户要求时可以一次列出全部待定问题。提问节奏由对话决定，不写入数据。
-- 新的讨论默认新建草稿，只有用户明确指出已有草稿的 id 或标题时才继续那一份。每轮讨论先调用 `discussion_read` 读正文，再调用 `discussion_list_comments` 读未解决批注，然后结合聊天内容更新草稿。
-- 用户明确选择之后才记为决定，之前只记为提议；决定变化时替换过时内容。用户通过聊天或批注提出意见，不直接改正文；批注和聊天冲突时保留两种说法并向用户确认。
+- 新的讨论默认新建草稿，只有用户明确指出已有草稿的 id 或标题时才继续那一份。每轮讨论调用一次 `discussion_read` 获取正文变化与未解决批注，结合聊天消息和用户手动改动更新草稿；正文未变而上下文缺少全文时传 `full: true`。
+- 用户明确选择之后才记为决定，之前只记为提议；决定变化时替换过时内容。用户通过聊天、批注或直接手动编辑正文表达意见；手动改动与聊天、批注一样作为正式输入保留，冲突时保留双方说法并向用户确认。
+- 常驻需求研究员：涉及代码、技术方案或外部事实查证的讨论，在首轮 `discussion_create` 的同时必须用 `subagent`（固定 `name: plan-researcher`）启动背景“需求研究员”；后续轮次出现新的待查证事实问题时，优先用 `send_message` 发给同一个研究员继续查（`send_message` 可唤醒待命中的代理），纯偏好或拍板轮次不硬派。启动调研时模型在回复开头输出 `🔎 正在调研：…（影响：…）`；工具不存在或多次启动失败时向用户说明原因并继续对话，不静默跳过或死循环重试。
 - 处理完一条批注后先把结果写进正文，再用 `discussion_resolve_comments` 标记并附简短说明；没处理完、仍有疑问或与聊天冲突的保持未解决。
 - 讨论区只渲染 Markdown。图片、示意图和交互小样保存为工作区文件，草稿中用行内代码写出工作区相对路径，由用户从宿主文件面板打开；Mermaid 以代码块保留，不内嵌运行 HTML。
 - 用户批准后仍使用同一份草稿整理最终范围、决定、遗留的不确定性和下一步，只实施已批准的部分。
 
 ## 界面行为
 
-客户端实现在 [client.js](../client.js)，通过 DSH 的模块加载器注册，只依赖 React 与宿主的公开槽位和服务。客户端注入宿主的 `locale` 服务，以命名空间 `discussion-plan` 注册中英两套界面字典；文案、按钮、提示、确认框、校验错误与相对时间都按当前界面语言显示。Host 返回并直接展示给用户的错误在界面按错误码取当前语言文案，不直接透传服务端的中文文本。宿主界面语言为中文时使用简体中文，其它语言回退英文。
+客户端源码在 `src/client/`（入口 `index.js`、界面与批注 `app.js`、Live Preview 编辑器 `editor.js`），通过 esbuild 脚本 [scripts/build-client.mjs](../scripts/build-client.mjs) 预构建为根目录 [client.js](../client.js)，再通过 DSH 的模块加载器注册。CodeMirror 6 等依赖内联在 `client.js` 中，运行时只通过模块表 `require('react')` 与 `require('react-dom')`（均为宿主共享模块表提供的模块），并使用宿主的公开槽位和服务。修改客户端源码后需运行 `npm run build`（`npm test` 会自动先构建）重新生成 `client.js`，不要直接手改构建产物。客户端注入宿主的 `locale` 服务，以命名空间 `discussion-plan` 注册中英两套界面字典；文案、按钮、提示、确认框、校验错误与相对时间都按当前界面语言显示。Host 返回并直接展示给用户的错误在界面按错误码取当前语言文案，不直接透传服务端的中文文本。宿主界面语言为中文时使用简体中文，其它语言回退英文。
 
 已打开的讨论区与会话面板通过 `ctx.locale` 的订阅和组件自带的语言订阅重新渲染；右侧标签标题另外注册到 `sidebar.right.pane.tab.title` 标题席位，不依赖标签打开时捕获的初始标题。Host 侧读取的是设置服务中持久化的界面语言偏好，所以工具说明与技能列表描述比客户端界面晚一次设置写入，从下一个模型步骤或下一次技能读取生效。
 
@@ -129,7 +131,8 @@
 - **阅读视图头部与批注工具栏**：头部在桌面宽度下排成两行。第一行左侧是带列表图标、圆角边框和底色的“全部草稿”按钮，点击进入草稿列表页；紧接在按钮右侧是当前草稿的标题。标题前有一个点阵拖拽手柄：16 像素的握把点阵图标放在带边框与底色的小方块里，使用不透明的次级文字色，不带文字标签；悬停标题时手柄变为品牌色。整行标题可拖到输入框插入引用（见“拖拽草稿到输入框”），悬停标题文字或手柄时的提示都是“可拖拽标题到会话输入框中引用本草稿”。标题过长时以省略号收尾，没有草稿时这一行只显示“讨论区”标识。第二行依次是工作区标题（悬停显示完整路径）、当前草稿 id 和批注工具栏：点击 id 复制成功时显示“已复制”，失败时显示“复制失败”，约 1.5 秒后恢复。批注工具栏紧接在草稿 id 右边，是一张带边框与底色的圆角小卡片，内含三个带图标和文字的按钮：“文档级批注”（加号）、“批注总览”（气泡；有未解决批注时在文字后显示数量徽标）和“在会话中引用本草稿”（链环图标，把当前草稿的引用芯片插入当前会话输入框的光标处）。工具栏放不下时按钮可换行。“全部草稿”与工具栏按钮悬停时使用宿主的交互悬停背景色（`--dsw-alias-interactive-bg-hover`），文字或图标同时变为品牌色；浅色主题下宿主的分层背景色相同，不用它们表现悬停。头部保持吸顶，工具栏随头部固定，不随正文滚动；面板过窄时第二行可以换行，工作区标题先收缩省略。打开批注总览时工具栏被总览覆盖，关闭后焦点回到“批注总览”按钮。正在写批注或编辑批注时，“全部草稿”按钮与这两个入口暂时禁用，草稿标题也不可拖，先保存或取消才能离开。
 - **当前草稿**：标签的导航参数带 `draftId`、从会话面板打开草稿或模型自动打开时，都选中对应草稿并切回阅读视图。否则保留已有选择；所选草稿不在列表中时，依次回退到该会话涉及列表中的第一份草稿、工作区最近更新的草稿。切换草稿会清空临时选区、关闭批注编辑器与浮卡、关闭批注总览、清空提示，并滚回顶部。
 - **记入涉及列表**：标签可见并显示了某份草稿时，界面会调用 `POST /discussion/touch` 把它记入当前会话的涉及列表；它已经在最前时数据不变。切换草稿或会话后显示到的草稿也按同样方式记入。因此在右侧查看或切换到工作区里的另一份草稿，也会让它出现在该会话的会话面板中。
-- **正文**：按 Markdown 只读渲染，用户不能直接编辑正文。没有草稿时显示“这个工作区还没有讨论草稿”和使用提示；有草稿但正文为空时显示“这份草稿还没有正文。”，顶部入口仍可使用。顶部刷新失败时保留旧内容并在正文上方提示“暂时无法刷新，稍后会自动重试。”。
+- **正文（Live Preview 编辑）**：使用 CodeMirror 6 直接编辑 Markdown 源码并做实时装饰（基于 Lezer 语法树节点，代码块内部不做行内样式替换）：非选区节点隐藏 `#`、`**`、链接括号 URL 等标记并渲染为标题、粗体、链接等排版样式，光标或选区触及的语法节点展开原始标记，移开后收起；不提供纯代码模式界面或左右分栏。任务标记渲染为可点击勾选框（点击 dispatch 修改 `[ ]`/`[x]` 并触发自动保存）；`visualize` 围栏在光标不在块内时用原子 Widget 挂载现有 `VisualCard` 卡片（光标进入块内显示源码便于改路径），普通代码块保留围栏行和等宽样式。支持 800 毫秒防抖自动保存与 `Ctrl+S` 立即保存（底部小字提示“正在保存…”/“已保存”/失败重试）。没有草稿时显示“这个工作区还没有讨论草稿”和使用提示；正文为空时显示编辑器占位提示“在这里直接输入或修改 Markdown 正文…”，顶部入口仍可使用。顶部刷新失败时保留旧内容并在正文上方提示“暂时无法刷新，稍后会自动重试。”。
+- **正文远端同步与 409 冲突提示**：本地无未保存输入（非 dirty）时，轮询或保存响应带来的模型新正文通过最小变更区间（公共前后缀裁剪）事务写入编辑器，并标记不进入用户的撤销历史（光标随 changeset 映射平移）。本地有未落盘输入时先等自动保存，不应用远端文本。若自动保存收到 409 `DRAFT_CONFLICT`（模型在防抖窗口内写过正文），保留编辑器本地文本并暂停自动保存，在编辑器上方显示扁平提示条，提供“查看模型版本”（展开只读全文）、“采用模型版本”（替换为模型版，可 `Ctrl+Z` 撤销找回）与“保留本地修改并覆盖保存”（以最新 `contentRev` 为基准带 `force: true` 保存本地文本）。冲突期间编辑器内容不被后续轮询覆盖。
 - **正文内批注标注**：未解决文字批注引用的文字带品牌色虚线下划线；悬停或对应浮卡打开时加浅色底并变为实线。每条文字批注在最后一段引用文字的最后一个行框右上角放一个 16px 圆形角标，显示气泡图标；位置相近（纵向相差小于 12px、横向相差小于 20px）的角标合并成一个，并显示批注数量。角标是真实按钮，可点击、可键盘聚焦。已解决批注不在正文标注；失效批注和文档级批注不在正文标注。
 - **批注浮卡**：鼠标悬停在引文或角标上约 200 毫秒后，在锚点下方 8px 处浮出卡片（空间不足时翻到上方，左右夹紧在侧栏内，始终让出吸顶头部）。浮层高度不超过头部以下的可用区域，内容较多时在浮层内部滚动，保证底部的“编辑”“解决”或保存按钮可达。鼠标可以移入卡片继续查看、编辑或解决，移出后约 220 毫秒收起；点击角标会把卡片固定住，点击外部或按 Esc 关闭并把焦点还给角标。卡片内每条批注显示引文（最多两行，文档级批注显示“文档级批注”标签）、批注全文、相对时间、“原文已变更”提示（找不到时）以及“编辑”“解决”按钮；同一角标下的多条批注纵向排列。卡片内的编辑区包含引文、自动聚焦的多行输入框、`已输入/5000` 字数提示、“取消”和“保存”；支持 Ctrl/⌘+Enter 保存。保存失败保留输入并显示错误；编辑中的批注被模型解决时退出编辑并提示。
 - **选区浮条与编辑器**：在正文中选中非空文字后，选区上方浮出“批注”按钮（贴边时翻到下方，放不下时夹在可视区域内），不再固定在页面底部。选中文字超过 4000 个码点时按钮禁用并显示“选区过长（最多 4000 字）”。点击“批注”后，原处浮出编辑器：显示引用预览（最多两行）、自动聚焦的输入框、`已输入/5000` 字数提示、“取消”和“保存批注”。支持 Ctrl/⌘+Enter 保存、Esc 取消；内容为空或超过 5000 字符时不能保存。编辑期间用编辑色标出引用范围；点击编辑器外不关闭；保存中按钮禁用并显示“保存中…”。保存成功后关闭编辑器、清除原生选区，立即用响应中的数据刷新视图：文字批注的虚线下划线和角标出现并短暂高亮；文档级批注通过“已添加文档级批注”提示确认。保存失败保留输入并显示错误。
@@ -217,9 +220,11 @@ Markdown 由客户端内置的解析器渲染（`parseBlocks` 与 `parseInline`�
       "title": "讨论范围",
       "content": "# 目标\n…",
       "updatedAt": 1790000000000,
+      "contentRev": 3,
+      "agentSeen": { "session-1": 2 },
       "comments": [
         {
-          "id": "c-5e6f7a8b",
+      "id": "c-5e6f7a8b",
           "anchor": "text",
           "quote": "选中的原文",
           "before": "前文",
@@ -255,6 +260,7 @@ Markdown 由客户端内置的解析器渲染（`parseBlocks` 与 `parseInline`�
 - `autoOpen` 把会话 id 映射到该会话最新一条尚未确认的自动打开事件。
 - `anchor` 为 `text` 或 `document`；旧数据缺少该字段时按 `text` 读取。文档级批注的 `quote`、`before`、`after` 为空字符串。
 - 时间字段是 Unix 毫秒时间戳；未解决批注的 `resolvedAt` 与没有说明时的 `note` 为 `null`。
+- `contentRev` 是非负整数，正文每次变化递增；旧数据缺少该字段时按正文非空补 1、空正文补 0。`agentSeen` 把会话 id 映射到该会话模型上次读取或写入时的 `contentRev`，旧数据缺少时按空对象读取。
 
 ### 限制
 
@@ -296,6 +302,7 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 | `POST /discussion/comment/reopen` | JSON：`sessionId`、`draftId`、`commentId` | `{ comment, state }`：恢复为未解决的批注和状态快照，`note` 被清空；未解决时幂等。 |
 | `POST /discussion/touch` | JSON：`sessionId`、`draftId` | 更新后的状态快照。把草稿移到该会话涉及列表最前；已在最前时不变。 |
 | `POST /discussion/ack` | JSON：`sessionId`、`seq`（可选） | 更新后的状态快照。清除该会话待确认的自动打开事件；提供 `seq` 时必须与事件序号一致，否则不清除。 |
+| `POST /discussion/draft/update` | JSON：`sessionId`、`draftId`、`content`（完整 Markdown）、`baseRev`（开始编辑时的 `contentRev`）、`force`（可选，默认 false） | `{ draft, changed, state }`：保存用户手动编辑的正文并返回最新草稿与状态快照。只递增 `contentRev` 和 `updatedAt`，不推进模型的 `agentSeen`，不置顶、不写 `autoOpen`；正文无变化时幂等返回 `changed: false` 和最新草稿（不报冲突）。非幂等保存时若 `contentRev` 不等于 `baseRev` 且 `force` 不为 true，返回 409 `DRAFT_CONFLICT`，`error.draft` 附带当前最新草稿供前端提示处理。 |
 
 错误码与 HTTP 状态：
 
@@ -307,6 +314,7 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 | `DRAFT_NOT_FOUND` | 404 | 指定的草稿不存在 |
 | `COMMENT_NOT_FOUND` | 404 | 指定的批注不存在 |
 | `COMMENT_RESOLVED` | 409 | 想编辑的批注已经解决 |
+| `DRAFT_CONFLICT` | 409 | 用户手动保存时正文在编辑期间已被模型更新（`error.draft` 带最新草稿） |
 | `NO_DRAFTS` | 404 | 当前工作区还没有草稿 |
 | `STORE_TOO_LARGE` | 413 | 保存后超过 2 MB，本次未写入 |
 | `VISUAL_NOT_FOUND` | 404 | 可视化文件不存在 |
@@ -319,7 +327,7 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 
 ## 宿主依赖与降级
 
-- [package.json](../package.json) 声明包名 `dsh-discussion-and-plan`、版本 `1.0.0-beta`、MIT 许可证与图标，`repository` 指向本仓库。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。
+- [package.json](../package.json) 声明包名 `dsh-discussion-and-plan`、版本 `1.1.0-beta`、MIT 许可证与图标，`repository` 指向本仓库。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。`scripts.build` 构建 `client.js`，`scripts.test` 先构建再跑测试；CodeMirror 与 esbuild 声明在 `devDependencies`（构建产物已内联 CodeMirror，用户安装包无需安装这些开发依赖）。
 - Host 入口 [index.js](../index.js) 依赖 `tools` 服务。`webServer` 可用时挂载 HTTP 路由，`skills` 可用时注册技能，缺少对应服务时只是不挂载那一部分。Host 侧通过 `ctx.get('settings').describe()` 读取 `locale` 命名空间的 `preference` 字段并监听 `settings/document-updated`；工具说明在语言实际变化后卸载旧定义并重新注册全部 `discussion_*` 工具，新定义从下一个模型步骤生效。技能提供者在同一事件后调用 `invalidate()` 使目录缓存失效。
 - 客户端依赖 `slots` 与 `locale`。右侧标签类型、内容槽与标题槽通过 `ctx.inject(['sidebarRightTabs', 'sidebarRight'])` 等宿主服务就绪后注册；宿主不提供右侧边栏时跳过，服务重建时自动重新注册。自动打开依赖 `sidebarRight.openTab` 与 `sidebarRight.mounted`；服务不可用时打开失败，事件留在数据中等待重试。插件不依赖 better-sidebar 或上下文统计插件。
 - 客户端在 `inputTriggers` 可用时注册 `/` 候选来源；在 `conversation.chat.markdown.fence` 槽声明后注册 `visualize` 围栏层；在 `conversation.input.overlay` 与 `shell.overlay` 槽注册拖拽探针与投放层。这些服务或槽不存在时只跳过对应功能。输入框的读写依赖宿主的 `sessions` 与 `conversation.input` 服务。可视化 iframe 依赖宿主页面允许 `sandbox="allow-scripts"` 的 `srcdoc`；当前 DSH 0.3.0-rc.4 的 Web 页面没有阻止它的内容安全策略。
@@ -331,15 +339,18 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 | --- | --- |
 | [index.js](../index.js) | Host 入口：注册工具、HTTP 路由与技能提供者 |
 | [src/workspace.js](../src/workspace.js) | 会话到工作区的解析 |
-| [src/store.js](../src/store.js) | 草稿与批注规则、校验、文件持久化、错误类型 |
+| [src/store.js](../src/store.js) | 草稿与批注规则、校验、版本字段与手动保存乐观锁、文件持久化、错误类型 |
 | [src/service.js](../src/service.js) | 业务入口，合并工作区解析与数据层，供工具和 HTTP 共用 |
+| [src/diff.js](../src/diff.js) | 模型增量读取用的轻量行级 diff（公共前后缀裁剪加 LCS） |
 | [src/tools.js](../src/tools.js) | 5 个模型工具 |
 | [src/http.js](../src/http.js) | 浏览器数据接口 |
 | [src/visual.js](../src/visual.js) | 可视化文件的路径校验与读取 |
 | [src/language.js](../src/language.js) | Host 侧语言偏好读取与变化监听 |
 | [src/skills.js](../src/skills.js) | 内置技能提供者 |
 | [skills/discuss-and-plan/](../skills/discuss-and-plan/SKILL.md) | 技能正文、frontmatter 与 8 份参考指南 |
-| [client.js](../client.js) | Web 客户端：Markdown 与可视化渲染、输入框草稿引用与拖拽、批注定位、轮询枢纽、右侧标签、会话面板区与样式 |
+| [client.js](../client.js) | Web 客户端构建产物（由 `npm run build` 生成）：含内联的 CodeMirror 6 与本插件全部界面代码，请勿手改 |
+| [src/client/](../src/client/index.js) | 客户端源码：`index.js` 入口、`app.js` 界面/批注/轮询枢纽、`editor.js` Live Preview 装饰与自动保存组件 |
+| [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 构建脚本：内联 CodeMirror、`react`/`react-dom` external，包装为 `__ModuleLoader__.load` 单文件格式 |
 | [locale/](../locale/zh.json) | 插件管理条目的中文与英文文案 |
 | [docs/](DETAIL.zh.md) | 详细文档的中英文版本与 README 使用的界面截图 |
 | [screenshots.json](../screenshots.json) | 插件市场详情页展示的截图清单 |
@@ -348,7 +359,7 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 
 ## 已知边界
 
-- 界面只读正文，批注可以添加、编辑、解决和撤销；不能直接编辑、新建、删除、归档草稿，没有草稿级版本历史、附件、子页面或专用图表渲染。可视化 HTML 由模型写文件，经 `visualize` 围栏在讨论区与聊天消息中以沙箱卡片显示；页面内的交互不回传模型。
+- 界面支持以 Live Preview 直接编辑正文并自动保存，批注可以添加、编辑、解决和撤销；不能直接新建、删除、归档草稿，没有草稿级版本历史、附件、子页面或专用图表渲染（Live Preview 视觉以当前 Markdown 语法树装饰为准，跨行复杂嵌套结构按行内标记展开）。可视化 HTML 由模型写文件，经 `visualize` 围栏在讨论区与聊天消息中以沙箱卡片显示；页面内的交互不回传模型。
 - 草稿拖到输入框时插入在输入框当前光标处，不是鼠标松手的位置；要把这两种位置合在一起，需要 DSH 的输入框提供按坐标插入引用芯片的接口。`/plan:` 使用 `/` 触发器加本插件约定的 `plan:` 前缀，不是宿主命令；键入过滤时片段不能含空格。
 - 可视化文件只从工作区的 `.dsh/discussion/visuals/` 读取，大小上限 1 MB；片段必须自包含，不能引用外部脚本、样式或图片。iframe 里的主题更新通过 `postMessage` 推送，只覆盖明暗切换时会重新读取计算样式的范围。
 - 批注浮卡依赖鼠标悬停；触屏、键盘和读屏用户可通过角标按钮（聚焦打开、Enter 进入操作）、草稿 id 右侧工具栏的“文档级批注”入口和批注总览完成查看、编辑与解决。原生划选文字后到选区浮条之间没有专用快捷键或焦点迁移，需要经过正文中的角标；批注总览有焦点循环，浮卡与新建/编辑浮层本身不设焦点陷阱。
@@ -364,16 +375,17 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 测试使用 Node.js 内置测试运行器，本机以 Node v24.14.0 验证：
 
 ```powershell
-node --test test/*.test.mjs
+npm test
 ```
 
-在受限的 Windows 沙箱中，Node 的测试进程隔离可能以 `spawn EPERM` 失败，此时使用单进程模式：`node --test --test-isolation=none test/*.test.mjs`。
+`npm test` 先执行 `node scripts/build-client.mjs` 用 esbuild 重新构建根目录 `client.js`，再以单进程模式运行 `node --test --test-isolation=none test/*.test.mjs`（避免受限 Windows 沙箱中测试子进程的 `spawn EPERM`）。客户端测试同时读取构建产物验证模块加载契约，并读取未压缩的 `src/client/app.js` 做源码结构断言。
 
-- [test/host.test.mjs](../test/host.test.mjs)：草稿与批注规则、文档级批注、批注编辑/解决/撤销、旧数据归一、自动打开事件、草稿解析、文件持久化、串行写入、工作区隔离与工具面。
-- [test/http.test.mjs](../test/http.test.mjs)：HTTP 路由、批注编辑/解决/撤销、文档级批注、同源校验与错误返回；可视化文件的相对路径校验、草稿与共享目录读取、越界、非 `.html`、超大文件与缺失文件的处理。
-- [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id、Markdown 解析、批注定位、`plainFromBlocks` 与批注切片、浮层定位、相对时间（中英文）、草稿搜索筛选、角标合并、右侧标签在宿主服务晚到时的注册与语言切换；`/plan:` 候选与回车识别、引用数据与中英文引用文本、拖拽数据、可视化路径、`visualize` 围栏渲染与沙箱文档、候选来源的注册与回调、中英字典键集合与错误文案本地化。
+- [test/host.test.mjs](../test/host.test.mjs)：草稿与批注规则、文档级批注、批注编辑/解决/撤销、旧数据归一、自动打开事件、草稿解析、文件持久化、串行写入、工作区隔离与工具面；行级 diff、版本跟踪、手动保存幂等与 409 冲突、模型未读拒绝写入与重读后放行、`discussion_read` 合并批注与 `full: true`、不同会话已读状态隔离。
+- [test/http.test.mjs](../test/http.test.mjs)：HTTP 路由、`POST /discussion/draft/update` 正常保存与 409 冲突、批注编辑/解决/撤销、文档级批注、同源校验与错误返回；可视化文件的相对路径校验与越界/大小/缺失处理。
+- [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id 与打包契约、Markdown 解析、批注定位、`plainFromBlocks` 与批注切片、浮层定位、相对时间（中英文）、草稿搜索筛选、角标合并、右侧标签注册与语言切换；`/plan:` 候选与回车识别、引用数据、拖拽数据、可视化路径与沙箱文档、字典键集合；`minimalChanges`、`mergeCommentRanges`、`stripMarkdownForAnchor` 与 `locateInDraft` 的源码优先和纯文本回退定位。
 - [test/skills.test.mjs](../test/skills.test.mjs)：技能注册、参考文档完整性、包声明、图标与本地化详情路径。
 - [test/i18n.test.mjs](../test/i18n.test.mjs)：语言偏好解析与回退、工具说明中英文对照与语言变化的重新注册、技能列表描述的语言选择与目录失效，以及未设置偏好时的英文回退。
+- [test/live-preview.test.mjs](../test/live-preview.test.mjs)：真实浏览器端到端测试。用 `playwright-core` 驱动本机 Edge/Chrome 启动独立无头浏览器，在临时工作区上同时运行生产构建的 `client.js`、生产 HTTP 路由（`registerHttp`）与 `DiscussionService` 以及模型工具，验证：Live Preview 标记隐藏与光标局部展开、GFM 任务勾选框与 `visualize` 卡片挂载、键盘输入与 IME 文本上屏防抖自动保存写盘、模型一次 `discussion_read` 拿到 diff 与全文及二次读取省略未变全文、鼠标拖选添加批注与高亮角标、模型远端更新平滑同步、防抖窗口撞车触发 409 冲突横幅保留本地输入并由用户覆盖保存。找不到本机浏览器或受限沙箱禁止子进程管道通信（`spawn EPERM`）时自动 `t.skip` 跳过，不会误判失败。
 
 界面交互在开发时另外用真实 React 组件、jsdom 和真实数据服务做过一轮挂载验证（选中文字→浮条→编辑器→保存、悬停浮卡、编辑、解决与撤销、文档级批注、批注总览、草稿列表页、模型自动打开与会话面板手动切换的未保存输入守卫、引用失效转文档级批注、重复文字无法唯一定位时拒绝保存并转文档级批注、已有批注草稿首次挂载与切换后立即显示角标、编辑已有批注时角标不可操作且输入不丢）。该验证不计入仓库内的自动化测试。真实 DSH 窗口里的视觉、排版、滚动与指针行为仍需要在安装后的宿主中手动确认。
 - 版本 0.3.0 新增的输入框候选、拖拽与可视化尚未在真实 DSH 窗口内手动验收：需确认 `/plan:` 菜单中的草稿分组与键盘选择、拖拽投放层与光标处插入、`visualize` 卡片在讨论区和聊天消息里的渲染、主题跟随与沙箱隔离。

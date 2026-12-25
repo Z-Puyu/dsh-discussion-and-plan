@@ -6,7 +6,7 @@
 
 **English** | [简体中文](README.zh.md)
 
-`dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 1.0.0-beta. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, you read it in the right sidebar, annotate it, and edit or resolve annotations, and the model reads the draft and its open annotations in the next round of discussion. The plugin bundles the `discuss-and-plan` skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English.
+`dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 1.1.0-beta. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, and you read it in the right sidebar in a WYSIWYG Live Preview view, edit the body directly, annotate it, and edit or resolve annotations. In the next round the model reads draft changes and open annotations on demand. The plugin bundles the `discuss-and-plan` skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English.
 
 ![The Discussion area: a draft, a text annotation, and the toolbar](docs/media/discussion-area-en.png)
 
@@ -18,17 +18,18 @@ Interface labels in this guide are quoted as they appear in the English interfac
 
 - **Drafts and annotations shared per workspace.** Every session in a workspace sees the same drafts; each workspace keeps its own data.
 - **Text and document-level annotations.** A text annotation is tied to selected text and its surrounding characters, and stays located there after the draft changes where possible; when it can no longer be found, it is kept and marked “Source text changed”. A document-level annotation concerns the whole draft.
-- **Discussion area in the right sidebar.** Shows the current draft as read-only Markdown. Hovering over or clicking an annotation badge opens a floating card where you can read, edit, and resolve annotations; the annotation overview lists every annotation by group.
+- **Discussion area in the right sidebar with Live Preview editing.** The body renders in a WYSIWYG Live Preview: headings, bold text, and links appear as formatted text, with Markdown markers expanded only around the caret and collapsed again when you move away. Edit the body by typing directly: changes auto-save about one second after you stop typing, or press `Ctrl+S` to save at once. Editing and annotating happen in the same view. Hovering over or clicking an annotation badge opens a floating card where you can read, edit, and resolve annotations; the annotation overview lists every annotation by group.
+- **Change-based reading and overwrite protection.** When the body has not changed since the model last read or wrote it, `discussion_read` omits the full body and returns only the unchanged notice and open annotations. When you edit the body manually, the model receives a diff and the latest full body. If the model tries to write without having read your latest manual edits, the write is rejected until it reads and merges them. If a model update collides with unsaved typing, the editor keeps your input and shows a banner for you to decide.
 - **Draft library.** Lists the workspace's drafts as cards, with a search over titles and bodies and filters for open annotations and the current session.
 - **Referencing a draft in a session.** Pick a draft with `/plan` or `/plan:` in the composer, drag a draft into the composer, or click “Reference this draft in chat” in the toolbar.
 - **Discussion drafts in the session panel.** The top-right session panel lists only the drafts this session has been involved with and shows each draft's open annotation count.
 - **Embedded HTML visualisations.** A draft or a chat message can reference a self-contained HTML file in the workspace with a `visualize` fence, shown as a sandboxed card that follows the host theme.
 - **Bilingual interface.** Interface copy, right-sidebar tab titles, and tool descriptions follow the DSH interface language setting. The bundled skill's listing description is localised as well, while its body and reference guides remain in one Chinese copy. Open panels update when the setting changes; Host-side tool descriptions and the skill description take effect from the next step or read.
-- **The discuss-and-plan skill.** Adapted from the Codex-bundled plan skill 0.45.2 for this plugin, invocable by both the model and the user, and shipped with eight Chinese reference guides.
+- **The discuss-and-plan skill.** Adapted from the Codex-bundled plan skill 0.45.2 for this plugin, invocable by both the model and the user, and shipped with eight Chinese reference guides. For discussions that involve code or external facts, it starts a persistent requirements researcher (background sub-agent `plan-researcher`) on the first turn and follows up with it on later turns instead of treating research as optional.
 
 ## Installation
 
-The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the Web client or a desktop build that includes it. It has no extra dependencies and no build step.
+The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the Web client or a desktop build that includes it. The published package ships a prebuilt client and needs no build step after installation. Run `npm run build` only when you change client source files under `src/client/` (build dependencies are installed as devDependencies and are not needed by plugin users).
 
 - **Install from npm:** in the add-plugin dialog of the DSH plugin manager, enter the package name `dsh-discussion-and-plan` and install it. You can also use the command line:
 
@@ -36,7 +37,7 @@ The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the 
   dsh plugin --profile <profile> add dsh-discussion-and-plan
   ```
 
-  Replace `<profile>` with the profile to install into, such as `desktop` or `web`. The current version is the pre-release `1.0.0-beta`; to pin it, write `dsh-discussion-and-plan@1.0.0-beta`.
+  Replace `<profile>` with the profile to install into, such as `desktop` or `web`. The current version is the pre-release `1.1.0-beta`; to pin it, write `dsh-discussion-and-plan@1.1.0-beta`.
 - **Install from GitHub:** in the add-plugin dialog of the DSH plugin manager (**Plugins → Add plugin**), enter the repository address `https://github.com/Z-Puyu/dsh-discussion-and-plan` and install it. You can also use the command line:
 
   ```sh
@@ -58,7 +59,7 @@ Ask the model in a session to use the `discuss-and-plan` skill and say what you 
 
 The model asks one key question first and calls `discussion_create` to create a draft in the current workspace. Creating a draft or actually changing one opens the Discussion area on the right of the current session and switches to that draft. You can also type `/` in the composer to pick the discuss-and-plan skill by hand.
 
-The model maintains the draft's title and body; the interface shows the body as read-only. You can give your views in chat or as annotations. At the start of each round the model reads the body first and then the open annotations. To continue an existing draft, tell the model its title or id (for example `d-7b4a6091`), or reference it as described in [Referencing a draft in a session](#6-referencing-a-draft-in-a-session).
+The model maintains the draft's title, and you and the model edit the body together. You can type directly in the body, give your views in chat, or leave annotations. At the start of each round the model calls `discussion_read` once for body changes and open annotations (unchanged bodies are not fetched again). To continue an existing draft, tell the model its title or id (for example `d-7b4a6091`), or reference it as described in [Referencing a draft in a session](#6-referencing-a-draft-in-a-session).
 
 ### 2. The Discussion area
 
@@ -67,7 +68,13 @@ The Discussion area header has two rows. The toolbar wraps in narrow panels.
 - On the first line, “All drafts” opens the [draft library](#5-draft-library); to its right is the current draft's title, with a dot-pattern drag handle in front of it.
 - The second line shows the current workspace, the draft id, and the annotation toolbar. Click the draft id to copy it. The toolbar contains “Document-level annotation”, “Annotation overview”, and “Reference this draft in chat”; the badge beside “Annotation overview” is the number of open annotations.
 
-The body is read-only Markdown. Text quoted by an open text annotation carries a dotted underline in the brand colour and a round badge at the top right of the last line box of the quote; where several annotations share a place, the badge shows their count. A workspace with no drafts shows “This workspace has no discussion drafts yet”; let the model start a discussion and the first draft appears.
+The body is directly editable Markdown (Live Preview). Headings, bold text, lists, quotes, and task checkboxes appear formatted; moving the caret into a passage reveals that passage's Markdown markers and moving it away collapses them again. There is no plain source-code mode. Text quoted by an open text annotation carries a dotted underline in the brand colour and a round badge at the top right of the last line box of the quote; where several annotations share a place, the badge shows their count. A workspace with no drafts shows “This workspace has no discussion drafts yet”; let the model start a discussion and the first draft appears.
+
+**Editing the body and handling save conflicts**
+
+- Click anywhere in the body to type. Edits save automatically after a debounce of about 1 second, or press `Ctrl+S` to save immediately. Small text below the body shows “Saving…” or “Saved”. Task checkboxes toggle on click and auto-save.
+- When the model updates the draft while you have no unsaved input, the editor applies the new version smoothly with a minimal change and does not add the model's edit to your undo stack (your `Ctrl+Z` undoes only your own typing). While you are typing, a model update never interrupts or overwrites your input.
+- If the model writes to the draft just inside your auto-save debounce window, that save is rejected and a banner appears above the editor while all your local input is kept. Choose “Show model version” to inspect the text the model wrote, then either “Use model version” (replaces the body, and you can still press `Ctrl+Z` to recover your input) or “Save local edits (overwrite)” (writes the current editor content against the latest base version). Your edits are never silently overwritten or dropped before you decide.
 
 ### 3. Adding annotations
 
@@ -143,7 +150,9 @@ Continue the example with this message in chat.
 
 Once the model records this decision and resolves the annotation, it appears under “Resolved”. The document-level question about mobile data stays open.
 
-The bundled skill specifies that, at the start of each round, the model calls `discussion_read` for the draft body and then `discussion_list_comments` for every open annotation, including document-level ones. After writing the outcome into the draft, the model calls `discussion_resolve_comments` to mark the annotations it handled resolved with a short note; annotations not yet handled or still in disagreement stay open. Resolved annotations are no longer returned to the model.
+The bundled skill specifies that, at the start of each round, the model calls `discussion_read` once. It returns both the body status and all open annotations, including document-level ones. If you only chatted or added annotations without editing the body, it replies that the body is unchanged and the model uses the copy already in its context. If you edited the body manually, it returns a diff and the latest full body, and the model edits from that full body while keeping your changes. After writing the outcome into the draft, the model calls `discussion_resolve_comments` to mark the annotations it handled resolved with a short note; annotations not yet handled or still in disagreement stay open. Resolved annotations are no longer returned. If the model tries to write without having read your newest manual edits, the server rejects the write and tells it to read and merge first.
+
+For discussions involving code or external facts, the skill requires the model to start a persistent requirements researcher (sub-agent `plan-researcher`) alongside the first draft so research runs in the background while the model interviews you. Later turns with new factual questions send follow-ups to the same researcher through `send_message` rather than skipping research on a whim.
 
 The five model tools are `discussion_create`, `discussion_read`, `discussion_update`, `discussion_list_comments`, and `discussion_resolve_comments`. Reply in the next round, or simply say “look at the annotations in the draft and handle them”, and the model reads them as the skill describes. How the skill runs a discussion (one question at a time, batch questions, recording decisions and proposals, when to ask for review, and what happens after approval) is described under [Bundled skill](docs/DETAIL.md#bundled-skill) in DETAIL.md.
 
@@ -174,7 +183,7 @@ The Discussion area immediately renders a valid fence as an expandable card; a c
 
 - The interface, tool descriptions, and skill listing description are available in Simplified Chinese and English only. A Chinese host language uses Simplified Chinese; every other language falls back to English. Host reads only the persisted interface language preference, so if it was never set explicitly the host may show a browser-derived Chinese interface while tool descriptions and the skill description fall back to English.
 - Host-side tool descriptions and the skill description lag the interface by one settings write and take effect from the next model step or next skill read. The cached description in the `/` skill menu can stay in the old language until the page is refreshed, the preset changes, or the connection is reset. Skill content already loaded into the conversation history is not rewritten.
-- The body is read-only, and annotations can be added, edited, resolved, and reopened. Drafts cannot be created, deleted, or archived in the interface, and there is no per-draft version history.
+- The body can be edited directly in the interface with Live Preview and auto-save, and annotations can be added, edited, resolved, and reopened. Drafts cannot be created, deleted, or archived in the interface, and there is no per-draft version history. If manual edits remove the text an annotation quotes, that annotation moves to the “Unlocated source” group with its quote and body kept, and the model can still read and act on it.
 - The interface refreshes by polling about every 900 milliseconds; it does not poll while the page is hidden.
 - There is no cross-process lock when several Host processes write the same workspace's data, so the last writer may overwrite earlier changes.
 - The full list of limits is under [Known limits](docs/DETAIL.md#known-limits) in DETAIL.md.
@@ -185,19 +194,18 @@ The Discussion area immediately renders a valid fence as an expandable card; a c
 - [CHANGELOG.md](CHANGELOG.md): release history.
 - Simplified Chinese: [README.zh.md](README.zh.md), [docs/DETAIL.zh.md](docs/DETAIL.zh.md), [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
-## Testing
+## Development and testing
+
+Client source lives in `src/client/` (`app.js` for the interface and annotations, `editor.js` for the CodeMirror 6 Live Preview and auto-save wrapper). Build before running tests after editing client source; `npm test` builds first and then runs the suite in single-process mode:
 
 ```powershell
-node --test test/*.test.mjs
+npm run build
+npm test
 ```
 
-On a restricted Windows sandbox, Node's test-process isolation can fail with `spawn EPERM`; use single-process mode instead:
+The build script `scripts/build-client.mjs` uses esbuild to bundle CodeMirror 6 and its dependencies into the root `client.js` (leaving only `react` and `react-dom` to the host module table), wrapped in the host's `window.__ModuleLoader__.load` single-file format. The `--test-isolation=none` flag avoids `spawn EPERM` from Node's test-process isolation in restricted Windows sandboxes.
 
-```powershell
-node --test --test-isolation=none test/*.test.mjs
-```
-
-The tests cover data rules, persistence, session and workspace isolation, HTTP routes, visualisation file reading and path validation, Markdown parsing, draft references and Enter recognition, drag data, visualisation fences and sandbox documents, annotation anchoring and floating placement, late registration of the right-sidebar tab, skill registration, and the package manifest. Interface interaction is exercised by mounting the real component against a simulated browser environment; the full coverage list is under [Testing](docs/DETAIL.md#testing) in DETAIL.md.
+The tests cover data rules and version tracking, manual-save optimistic locking and 409 conflicts, incremental reading and diff, persistence, session and workspace isolation, HTTP routes, visualisation file reading and path validation, Markdown parsing, draft references and Enter recognition, drag data, visualisation fences and sandbox documents, annotation anchoring (source and plain-text fallback) and floating placement, minimal change ranges and highlight merging, late registration of the right-sidebar tab, skill registration, and the package manifest. In addition, `test/live-preview.test.mjs` uses `playwright-core` to launch a separate local headless Edge/Chrome instance for a real browser end-to-end run (marker expansion, IME text insertion and auto-save, incremental model reads, annotation highlights, and conflict handling); it skips automatically when no browser is installed or the sandbox forbids child-process pipes. The full coverage list is under [Testing](docs/DETAIL.md#testing) in DETAIL.md.
 
 ## Licence
 
