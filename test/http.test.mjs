@@ -76,6 +76,16 @@ test('HTTP 路由：状态、批注、touch、同源校验与错误返回', asyn
     assert.equal(result.status, 200)
     assert.equal(result.body.value.autoOpen, null)
 
+    const rev = result.body.value.drafts[0].contentRev
+    const badSave = await call({ method: 'POST', url: '/discussion/draft/update', body: { sessionId: 's1', draftId: draft.id, content: 'x', baseRev: rev + 99 } })
+    assert.equal(badSave.status, 409)
+    assert.equal(badSave.body.error.code, 'DRAFT_CONFLICT')
+    const goodSave = await call({ method: 'POST', url: '/discussion/draft/update', body: { sessionId: 's1', draftId: draft.id, content: '用户通过接口改的', baseRev: rev } })
+    assert.equal(goodSave.status, 200)
+    assert.equal(goodSave.body.value.draft.content, '用户通过接口改的')
+    assert.equal(goodSave.body.value.draft.contentRev, rev + 1)
+    assert.equal(goodSave.body.value.state.autoOpen, null)
+
     result = await call({
       method: 'POST', url: '/discussion/comment',
       body: { sessionId: 's2', draftId: draft.id, quote: '正文内容', before: '', after: '\n第二行', body: '这里需要解释' },

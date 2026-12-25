@@ -107,7 +107,7 @@ test('工具注册：语言偏好变化后重新注册对应语言的说明，�
   assert.equal(history.length, 10)
 
   env.setPreference('zh-CN')
-  assert.match(registered.get('discussion_read').description, /读取一份讨论草稿/)
+  assert.match(registered.get('discussion_read').description, /同时读取草稿正文/)
   assert.equal(history.length, 15)
   env.dispose()
   assert.equal(registered.size, 0)

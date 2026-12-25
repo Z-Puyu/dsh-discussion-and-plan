@@ -24,6 +24,7 @@ import {
   updateDraft,
 } from '../src/store.js'
 import { buildTools } from '../src/tools.js'
+import { unifiedDiff } from '../src/diff.js'
 
 const S1 = 'session-1'
 const S2 = 'session-2'
@@ -301,7 +302,7 @@ test('服务：同工作区不同会话共享草稿，不同工作区隔离；�
 
     const read = await tools[1].execute({}, { agent: { session: { id: S2 } } })
     assert.match(read, /目标：验证共享/)
-    assert.doesNotMatch(read, /批注/)
+    assert.match(read, /未解决批注：0 条/)
     assert.ok((await service.state({ sessionId: S2 })).sessionDraftIds.includes((await service.state({ sessionId: S1 })).drafts[0].id))
     const updated = await tools[2].execute({ content: '目标：验证共享\n\n决定：采用精简数据' }, { agent: { session: { id: S2 } } })
     assert.match(updated, /已更新讨论草稿/)
@@ -345,4 +346,89 @@ test('DiscussionError 携带 code', () => {
   const error = new DiscussionError('X', '消息')
   assert.equal(error.code, 'X')
   assert.equal(error.message, '消息')
+})
+
+test('unifiedDiff 标出增删行，超大改动返回 null', () => {
+  const diff = unifiedDiff('第一行\n旧行\n第三行', '第一行\n新行\n加一行\n第三行')
+  assert.match(diff, /-旧行/)
+  assert.match(diff, /\+新行/)
+  assert.match(diff, /\+加一行/)
+  assert.match(diff, / 第一行/)
+  assert.equal(unifiedDiff('同\n'.repeat(10), '同\n'.repeat(10)), null)
+  assert.equal(unifiedDiff('a\n'.repeat(500), 'b\n'.repeat(500)), null)
+})
+
+test('手动编辑与增量读取：版本跟踪、乐观锁拒绝未读写入、一次读取返回批注与 full 兜底', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsp-user-edit-'))
+  try {
+    const ws = join(root, 'ws')
+    await mkdir(ws, { recursive: true })
+    const registry = [{ id: 'w', path: ws, title: '工作区', sessionIds: [S1, S2, 'session-3'] }]
+    const service = new DiscussionService(fakeContext(registry))
+    const tools = buildTools(service)
+    const execFor = sid => ({ agent: { session: { id: sid, header: { cwd: ws } } } })
+
+    await tools[0].execute({ title: '第一份', content: '# 标题\n初始段落' }, execFor(S1))
+    await tools[0].execute({ title: '第二份置顶', content: '第二份正文' }, execFor(S1))
+    const secondId = (await service.state({ sessionId: S1 })).drafts[0].id
+    // 后续指定第一份草稿，便于验证手动保存不会把非首位草稿置顶。
+    const firstState = (await service.state({ sessionId: S1 })).drafts.find(d => d.title === '第一份')
+
+    // S2 未读过第一份，第一次读返回全文；再读一次则未变不重复正文。
+    const firstRead = await tools[1].execute({ ref: firstState.id }, execFor(S2))
+    assert.match(firstRead, /初始段落/)
+    const unchangedRead = await tools[1].execute({ ref: firstState.id }, execFor(S2))
+    assert.match(unchangedRead, /正文未变化/)
+    assert.doesNotMatch(unchangedRead, /初始段落/)
+    // 不同会话的已读状态互不影响：创建者 S1 已持有全文（读为未变），未读过的新会话 S3 首次读仍拿到全文。
+    const s1CreatorRead = await tools[1].execute({ ref: firstState.id }, execFor(S1))
+    assert.match(s1CreatorRead, /正文未变化/)
+    const s3FirstRead = await tools[1].execute({ ref: firstState.id }, { agent: { session: { id: 'session-3', header: { cwd: ws } } } })
+    assert.match(s3FirstRead, /初始段落/)
+
+    // 用户手动保存：版本 +1，不置顶、不改 S2 的已读版本，也不产生新的自动打开事件。
+    const beforeSave = await service.state({ sessionId: S2 })
+    const autoSeqBefore = beforeSave.autoOpen?.seq
+    const saved = await service.saveUserDraft({ sessionId: S2 }, { draftId: firstState.id, content: '# 标题\n用户手改的段落', baseRev: firstState.contentRev })
+    assert.equal(saved.changed, true)
+    assert.equal(saved.draft.contentRev, firstState.contentRev + 1)
+    assert.equal(saved.state.autoOpen?.seq, autoSeqBefore)
+    assert.equal(saved.state.drafts[0].id, secondId)
+
+    // 幂等空保存不报冲突。
+    const noopSave = await service.saveUserDraft({ sessionId: S2 }, { draftId: firstState.id, content: '# 标题\n用户手改的段落', baseRev: 0 })
+    assert.equal(noopSave.changed, false)
+
+    // 模型未读直接写被拒且内容不变；重读后拿到 diff、全文和批注，再写成功。
+    await service.addComment({ sessionId: S2 }, { draftId: firstState.id, quote: '用户手改', before: '', after: '', body: '这句想再润色' })
+    const rejected = await tools[2].execute({ ref: firstState.id, content: '# 标题\n模型擅自覆盖' }, execFor(S2))
+    assert.match(rejected, /【未写入】/)
+    assert.equal((await service.state({ sessionId: S2 })).drafts.find(d => d.id === firstState.id).content, '# 标题\n用户手改的段落')
+
+    const afterEditRead = await tools[1].execute({ ref: firstState.id }, execFor(S2))
+    assert.match(afterEditRead, /用户手改的段落/)
+    assert.match(afterEditRead, /```diff/)
+    assert.match(afterEditRead, /-初始段落/)
+    assert.match(afterEditRead, /\+用户手改的段落/)
+    assert.match(afterEditRead, /这句想再润色/)
+
+    const accepted = await tools[2].execute({ ref: firstState.id, content: '# 标题\n用户手改的段落\n\n补充：已润色' }, execFor(S2))
+    assert.match(accepted, /已更新讨论草稿/)
+    const unchangedAgain = await tools[1].execute({ ref: firstState.id }, execFor(S2))
+    assert.match(unchangedAgain, /正文未变化/)
+    const forcedFull = await tools[1].execute({ ref: firstState.id, full: true }, execFor(S2))
+    assert.match(forcedFull, /补充：已润色/)
+    assert.doesNotMatch(forcedFull, /正文未变化，仍为你上次读取/)
+
+    // 过期 baseRev 冲突被拒，确认后可按最新版本带 force 保存。
+    await assert.rejects(
+      () => service.saveUserDraft({ sessionId: S1 }, { draftId: firstState.id, content: '旧基准覆盖', baseRev: firstState.contentRev }),
+      error => error.code === 'DRAFT_CONFLICT',
+    )
+    const latestRev = (await service.state({ sessionId: S1 })).drafts.find(d => d.id === firstState.id).contentRev
+    const forcedSave = await service.saveUserDraft({ sessionId: S1 }, { draftId: firstState.id, content: '用户确认后的版本', baseRev: latestRev, force: true })
+    assert.equal(forcedSave.draft.content, '用户确认后的版本')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

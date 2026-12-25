@@ -45,10 +45,11 @@ const TOOL_TEXT = {
       content: '初始 Markdown 正文；刚开始可以只写目标与范围，之后再补充。',
     },
     read: {
-      description: '读取一份讨论草稿的正文与基本信息（标题、id、更新时间）。不返回批注；要看未解决批注请单独调用 discussion_list_comments。每轮讨论开始先读正文。',
+      description: '每轮讨论开始调用一次，同时读取草稿正文与当前未解决批注。正文自你上次读取或写入后未变化时不重复返回正文；若用户手动修改过正文，会返回变更 diff 和最新完整正文。若你上下文中缺少当前全文（如经上下文压缩），传 full: true 强制取回完整正文。',
+      full: '可选。设为 true 时无论正文是否变化都返回当前完整正文（用于上下文缺少全文时对齐底稿）。',
     },
     update: {
-      description: '更新讨论草稿的标题或正文，并自动刷新/打开本次会话右侧的讨论区。content 会整体替换正文；更新前先调用 discussion_read，把修改后的完整 Markdown 正文写回。',
+      description: '更新讨论草稿的标题或正文，并自动刷新/打开本次会话右侧的讨论区。content 会整体替换正文；必须先调用 discussion_read，在其返回的最新完整正文基础上修改并保留用户的手动编辑。若自你上次读取后用户手动改过正文，本次更新会被拒绝，需先重读再写。',
       title: '新的草稿标题；省略表示标题不变。',
       content: '更新后的完整 Markdown 正文；省略表示正文不变。',
     },
@@ -69,10 +70,11 @@ const TOOL_TEXT = {
       content: 'Initial Markdown body; you can start with only the goal and scope, then expand it later.',
     },
     read: {
-      description: 'Read a discussion draft\'s body and basic information (title, id, last updated). Does not return annotations; call discussion_list_comments separately to see unresolved ones. Read the body at the start of each discussion round.',
+      description: 'Call once at the start of each discussion round to read the draft body and current unresolved annotations together. If the body has not changed since your last read or write, the body text is omitted; if the user edited it manually, a change diff and the latest full body are returned. Pass full: true to force the complete body when your context lacks it (for example after compaction).',
+      full: 'Optional. When true, returns the complete current body regardless of changes (to restore the base text when your context lacks it).',
     },
     update: {
-      description: 'Update a discussion draft\'s title or body and automatically refresh or open the Discussion area in this session\'s right sidebar. content replaces the whole body; call discussion_read first and write the complete updated Markdown body back.',
+      description: 'Update a discussion draft\'s title or body and automatically refresh or open the Discussion area in this session\'s right sidebar. content replaces the whole body; call discussion_read first, edit from its latest full body, and preserve user edits. If the user edited the body since your last read, the write is rejected until you read again.',
       title: 'New draft title; omit to keep the title unchanged.',
       content: 'Complete updated Markdown body; omit to keep the body unchanged.',
     },
@@ -91,15 +93,40 @@ function when(ms) {
   return typeof ms === 'number' && ms > 0 ? new Date(ms).toISOString() : '未知'
 }
 
-function renderRead(draft) {
+function renderRead({ draft, comments, bodyChanged, fullRequested, diff }) {
   const lines = [
     `讨论草稿《${draft.title}》`,
     `id: ${draft.id}`,
     `更新时间: ${when(draft.updatedAt)}`,
     '',
-    draft.content.trim() === '' ? '（正文为空）' : draft.content,
   ]
+  if (fullRequested) {
+    if (bodyChanged) lines.push('（正文自你上次读取后有变化，以下为你请求的当前完整正文）', '')
+    lines.push(draft.content.trim() === '' ? '（正文为空）' : draft.content)
+  } else if (bodyChanged) {
+    if (diff) lines.push('正文已被手动修改（或在你上次读取后更新），变更 diff 如下（仅帮助理解，权威底稿为下方全文）：', '```diff', diff, '```', '')
+    else lines.push('（以下是当前完整正文，请在此基础上修改，不要回退用户改动）')
+    lines.push('最新完整正文：', '', draft.content.trim() === '' ? '（正文为空）' : draft.content)
+  } else {
+    lines.push('正文未变化，仍为你上次读取或写入的版本，此处不再重复全文。')
+  }
+  lines.push('', ...renderCommentBlock(draft, comments))
   return lines.join('\n')
+}
+
+function renderCommentBlock(draft, comments, standalone = false) {
+  if (comments.length === 0) {
+    return [standalone
+      ? `草稿《${draft.title}》（id: ${draft.id}）目前没有未解决的批注。`
+      : '未解决批注：0 条（目前没有未解决的批注）。']
+  }
+  return [
+    standalone
+      ? `草稿《${draft.title}》（id: ${draft.id}）有 ${comments.length} 条未解决批注：`
+      : `未解决批注（${comments.length} 条）：`,
+    ...comments.map((c, i) => `${i + 1}. [${c.id}] ${c.anchor === 'document' ? '文档级批注' : `针对「${c.quote}」的批注`}：${c.body}`),
+    '逐条处理并更新草稿后，把已经处理的批注用 discussion_resolve_comments 标记为已解决并附简短说明；未处理或仍有分歧的保持未解决。',
+  ]
 }
 
 export function buildTools(service, language = 'zh') {
@@ -126,8 +153,9 @@ export function buildTools(service, language = 'zh') {
       copy.read.description,
       {
         ref: { type: 'string', description: copy.ref },
+        full: { type: 'boolean', description: copy.read.full },
       },
-      async (args, exec) => renderRead(await service.read({ agent: exec?.agent, signal: exec?.signal }, { ref: args.ref })),
+      async (args, exec) => renderRead(await service.read({ agent: exec?.agent, signal: exec?.signal }, { ref: args.ref, full: args.full === true })),
     ),
     defineTool(
       'discussion_update',
@@ -138,7 +166,16 @@ export function buildTools(service, language = 'zh') {
         content: { type: 'string', description: copy.update.content },
       },
       async (args, exec) => {
-        const { draft, changed } = await service.update({ agent: exec?.agent, signal: exec?.signal }, { ref: args.ref, title: args.title, content: args.content })
+        let result
+        try {
+          result = await service.update({ agent: exec?.agent, signal: exec?.signal }, { ref: args.ref, title: args.title, content: args.content })
+        } catch (error) {
+          if (error?.code === 'DRAFT_UNREAD_CHANGES') {
+            return `【未写入】${error.message}（用 discussion_read 拿到最新完整正文并合并你的改动后，再重新调用 discussion_update。）`
+          }
+          throw error
+        }
+        const { draft, changed } = result
         if (!changed) return `讨论草稿《${draft.title}》（id: ${draft.id}）没有变化，未改写任何内容。`
         return `已更新讨论草稿《${draft.title}》（id: ${draft.id}）。最新内容已刷新到本次会话的右侧讨论区。`
       },
@@ -151,13 +188,7 @@ export function buildTools(service, language = 'zh') {
       },
       async (args, exec) => {
         const { draft, comments } = await service.listComments({ agent: exec?.agent, signal: exec?.signal }, { ref: args.ref })
-        if (comments.length === 0) return `草稿《${draft.title}》（id: ${draft.id}）目前没有未解决的批注。`
-        const lines = [
-          `草稿《${draft.title}》（id: ${draft.id}）有 ${comments.length} 条未解决批注：`,
-          ...comments.map((c, i) => `${i + 1}. [${c.id}] ${c.anchor === 'document' ? '文档级批注' : `针对「${c.quote}」的批注`}：${c.body}`),
-          '逐条处理并更新草稿后，把已经处理的批注用 discussion_resolve_comments 标记为已解决并附简短说明；未处理或仍有分歧的保持未解决。',
-        ]
-        return lines.join('\n')
+        return renderCommentBlock(draft, comments, true).join('\n')
       },
     ),
     defineTool(

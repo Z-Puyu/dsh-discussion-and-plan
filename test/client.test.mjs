@@ -6,8 +6,10 @@ import { pathToFileURL } from 'node:url'
 
 let plugin = null
 const file = join(process.cwd(), 'client.js')
-const source = await readFile(file, 'utf8')
-const idMatch = source.match(/id:\s*'([^']+)'/)
+const bundleSource = await readFile(file, 'utf8')
+// 模块结构与打包契约检查针对构建产物；源码文本正则断言针对未压缩的手写源码。
+const source = await readFile(join(process.cwd(), 'src', 'client', 'app.js'), 'utf8')
+const idMatch = bundleSource.match(/id:\s*'([^']+)'/)
 let capturedId = null
 let capturedDef = null
 globalThis.window = {
@@ -23,6 +25,7 @@ plugin = capturedDef.factory(name => {
   if (name === 'react') {
     return { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }), Fragment: 'Fragment' }
   }
+  if (name === 'react-dom') return { createPortal: children => children }
   throw new Error('unexpected require: ' + name)
 })
 const {
@@ -32,6 +35,7 @@ const {
   isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
   visualPathFromFence, visualizePathOfBlock, buildVisualDocument, sameWorkspacePath, VISUAL_CSP,
   MESSAGES, messageText,
+  minimalChanges, mergeCommentRanges, stripMarkdownForAnchor, locateInDraft,
 } = plugin.__internal
 
 function createFakeLocale(initial = 'zh') {
@@ -80,8 +84,8 @@ function createFakeLocale(initial = 'zh') {
 test('客户端模块 id 与包名一致，且不引用 better-sidebar', () => {
   assert.equal(capturedId, 'dsh-discussion-and-plan')
   assert.equal(capturedId, idMatch[1])
-  assert.equal(source.includes('betterSidebar'), false)
-  assert.equal(source.includes('better-sidebar'), false)
+  assert.equal(bundleSource.includes('betterSidebar'), false)
+  assert.equal(bundleSource.includes('better-sidebar'), false)
   assert.deepEqual(plugin.inject, ['slots', 'locale'])
   assert.equal(typeof plugin.apply, 'function')
 })
@@ -706,7 +710,7 @@ test('中英字典：键集合一致、英文值无中文、源码引用的文�
   }
   const referenced = new Set()
   for (const match of source.matchAll(/\bt\('([^']+)'/g)) referenced.add(match[1])
-  for (const match of source.matchAll(/'((?:tab|section|action|plan|visual|session|annotation|error|reader|library|time)\.[A-Za-z]+)'/g)) referenced.add(match[1])
+  for (const match of source.matchAll(/'((?:tab|section|action|plan|visual|session|annotation|error|reader|library|time|live)\.[A-Za-z]+)'/g)) referenced.add(match[1])
   for (const key of referenced) assert.ok(key in zh, '缺少文案键：' + key)
 })
 
@@ -722,4 +726,30 @@ test('messageText：已知错误码与文案描述按当前语言显示', () => 
   assert.equal(messageText({ key: 'annotation.added' }, t), 'Annotation added')
   assert.equal(messageText({ code: 'REQUEST_FAILED', status: 503 }, t), 'Discussion area request failed (503).')
   assert.equal(messageText(null, t), '')
+})
+
+test('minimalChanges：公共前后缀裁剪出最小区间', () => {
+  assert.equal(minimalChanges('abc', 'abc'), null)
+  assert.deepEqual(minimalChanges('hello world', 'hello brave world'), { from: 6, to: 6, insert: 'brave ' })
+  assert.deepEqual(minimalChanges('abcdef', 'abXYZef'), { from: 2, to: 4, insert: 'XYZ' })
+})
+
+test('mergeCommentRanges：重叠批注切分并保留各自 id 与状态', () => {
+  const merged = mergeCommentRanges([{ id: 'a', start: 0, end: 10 }, { id: 'b', start: 4, end: 14 }], ['b'], 'a')
+  assert.deepEqual(merged.map(r => [r.from, r.to, r.ids.join(',')]), [[0, 4, 'a'], [4, 10, 'a,b'], [10, 14, 'b']])
+  assert.equal(merged[0].flash, true)
+  assert.equal(merged[1].active, true)
+})
+
+test('locateInDraft 与 stripMarkdownForAnchor：源码优先，旧纯文本引文跨标记回退', () => {
+  const content = '## 标题\n\n这是 **粗体** 混合段落，以及 [链接文字](https://example.com)。'
+  const stripped = stripMarkdownForAnchor(content)
+  assert.ok(stripped.text.includes('这是 粗体 混合段落'))
+  assert.ok(stripped.text.includes('链接文字'))
+  const direct = locateInDraft(content, { quote: '粗体', before: '这是 ', after: ' 混合' }, locateQuote)
+  assert.ok(direct && content.slice(direct.start, direct.end) === '粗体')
+  const legacy = locateInDraft(content, { quote: '这是 粗体 混合', before: '', after: '' }, locateQuote)
+  assert.ok(legacy && content.slice(legacy.start, legacy.end).replace(/\*\*/g, '') === '这是 粗体 混合')
+  assert.equal(locateInDraft(content, { anchor: 'document', quote: '粗体' }, locateQuote), null)
+  assert.equal(locateInDraft(content, { quote: '不存在的内容' }, locateQuote), null)
 })

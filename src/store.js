@@ -47,11 +47,19 @@ function normalizeDraft(raw) {
   if (raw === null || typeof raw !== 'object') throw corrupt()
   if (typeof raw.id !== 'string' || typeof raw.title !== 'string' || typeof raw.content !== 'string') throw corrupt()
   if (!Array.isArray(raw.comments)) throw corrupt()
+  const agentSeen = {}
+  if (raw.agentSeen !== null && typeof raw.agentSeen === 'object' && !Array.isArray(raw.agentSeen)) {
+    for (const [sessionId, rev] of Object.entries(raw.agentSeen)) {
+      if (Number.isInteger(rev) && rev >= 0) agentSeen[sessionId] = rev
+    }
+  }
   return {
     id: raw.id,
     title: raw.title,
     content: raw.content,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+    contentRev: Number.isInteger(raw.contentRev) && raw.contentRev >= 0 ? raw.contentRev : (raw.content === '' ? 0 : 1),
+    agentSeen,
     comments: raw.comments.map(normalizeComment),
   }
 }
@@ -217,7 +225,9 @@ export function createDraft(state, { title, content = '', sessionId }) {
   const clean = cleanTitle(title)
   const body = cleanContent(content)
   const id = newId('d-', candidate => state.drafts.some(d => d.id === candidate))
-  const draft = { id, title: clean, content: body, updatedAt: Date.now(), comments: [] }
+  const contentRev = body === '' ? 0 : 1
+  const agentSeen = typeof sessionId === 'string' && sessionId !== '' ? { [sessionId]: contentRev } : {}
+  const draft = { id, title: clean, content: body, updatedAt: Date.now(), contentRev, agentSeen, comments: [] }
   state.drafts.unshift(draft)
   touchSession(state, sessionId, id)
   state.seq += 1
@@ -225,28 +235,48 @@ export function createDraft(state, { title, content = '', sessionId }) {
   return draft
 }
 
-export function updateDraft(state, { ref, sessionId, title, content }) {
+export function markAgentSeen(draft, sessionId) {
+  if (typeof sessionId === 'string' && sessionId !== '') draft.agentSeen[sessionId] = draft.contentRev
+}
+
+export function updateDraft(state, { ref, sessionId, title, content, by = 'agent', expectedRev, force = false }) {
   const draft = resolveDraft(state, ref, sessionId)
   const hasTitle = typeof title === 'string'
   const hasContent = typeof content === 'string'
   if (!hasTitle && !hasContent) throw new DiscussionError('INVALID_INPUT', 'title 和 content 至少要提供一个。')
   const nextTitle = hasTitle ? cleanTitle(title) : draft.title
   const nextContent = hasContent ? cleanContent(content) : draft.content
+  const contentChanged = hasContent && nextContent !== draft.content
+  // 用户手动保存无实际改动时幂等返回最新草稿，让前端对齐版本而不报冲突。
+  if (by === 'user' && !contentChanged && !hasTitle) return { draft, changed: false }
+  if (by === 'user' && typeof expectedRev === 'number' && draft.contentRev !== expectedRev && !force) {
+    const conflict = new DiscussionError('DRAFT_CONFLICT', '草稿正文在你编辑期间已被更新，请先查看最新版本。')
+    conflict.draft = draft
+    throw conflict
+  }
   let changed = false
   if (hasTitle && nextTitle !== draft.title) {
     draft.title = nextTitle
     changed = true
   }
-  if (hasContent && nextContent !== draft.content) {
+  if (contentChanged) {
     draft.content = nextContent
+    draft.contentRev += 1
     changed = true
   }
   if (!changed) return { draft, changed: false }
   draft.updatedAt = Date.now()
-  moveToFront(state, draft)
-  touchSession(state, sessionId, draft.id)
-  state.seq += 1
-  state.autoOpen[sessionId] = { seq: state.seq, draftId: draft.id }
+  if (by === 'user') {
+    // 用户手动保存：不置顶、不触发自动弹出，也不推进模型的已读版本。
+    touchSession(state, sessionId, draft.id)
+    state.seq += 1
+  } else {
+    moveToFront(state, draft)
+    touchSession(state, sessionId, draft.id)
+    state.seq += 1
+    if (typeof sessionId === 'string' && sessionId !== '') state.autoOpen[sessionId] = { seq: state.seq, draftId: draft.id }
+    markAgentSeen(draft, sessionId)
+  }
   return { draft, changed: true }
 }
 

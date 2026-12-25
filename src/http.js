@@ -81,6 +81,7 @@ function statusOf(error) {
     case 'VISUAL_NOT_FOUND':
       return 404
     case 'COMMENT_RESOLVED':
+    case 'DRAFT_CONFLICT':
       return 409
     case 'STORE_TOO_LARGE':
     case 'VISUAL_TOO_LARGE':
@@ -173,10 +174,25 @@ export function registerHttp(webServer, service) {
           return
         }
 
+        if (req.method === 'POST' && route === '/draft/update') {
+          const body = await readJson(req)
+          const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
+          if (sessionId === '') throw new DiscussionError('INVALID_INPUT', '缺少 sessionId。')
+          const value = await service.saveUserDraft({ sessionId }, {
+            draftId: body.draftId,
+            content: body.content,
+            baseRev: body.baseRev,
+            force: body.force === true,
+          })
+          send(res, 200, { ok: true, value })
+          return
+        }
+
         send(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: '没有这个讨论区接口。' } })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        send(res, statusOf(error), { ok: false, error: { code: error?.code ?? 'INTERNAL_ERROR', message } })
+        const extra = error && error.draft && typeof error.draft === 'object' ? { draft: error.draft } : {}
+        send(res, statusOf(error), { ok: false, error: { code: error?.code ?? 'INTERNAL_ERROR', message, ...extra } })
       }
     },
   })
