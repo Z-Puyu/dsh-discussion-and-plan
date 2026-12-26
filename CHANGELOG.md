@@ -2,6 +2,11 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
+## 2026-12-26 · v1.1.1-beta corrects documentation and skill notes and refreshes interface illustrations
+
+- **Documentation and skill notes aligned with the implementation.** The skill name stays `discuss-and-plan` in every interface language; only its listing description is localised. The `/` menu filters by skill name, so the Chinese label “讨论与计划” does not find it. The Chinese and English README, DETAIL, and bundled skill guides now match the implemented Live Preview rendering and link handling, embedded HTML visualisations, save timing and shortcuts, annotation card editing, when a diff is available, CLI profile restrictions, visible interface labels, and known limits.
+- **Illustrations, lockfile, and release.** Ten documentation screenshots and animations are refreshed, and `package-lock.json` records the `js-yaml` runtime dependency. The version rises to `1.1.1-beta` and the npm package is published again so the published contents match the latest repository version.
+
 ## 2026-12-25 · v1.1.0-beta adds Live Preview manual editing, change-based reading, and a persistent requirements researcher
 
 - **Live Preview editing and annotating in one view.** The Discussion area body becomes a WYSIWYG Live Preview built on CodeMirror 6: non-caret lines hide Markdown markers and render formatted text, while the caret's local syntax markers expand until the caret moves away. There is no plain source-code mode. It adds auto-save after an 800 ms debounce plus immediate save with `Ctrl+S`, clickable task checkboxes, and inline `visualize` cards inside the body. The client now builds with esbuild (`npm run build` produces the root `client.js` with CodeMirror inlined and `react`/`react-dom` external from the host module table).

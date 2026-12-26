@@ -2,6 +2,11 @@
 
 本文件记录“讨论区”插件的版本变更，新版本写在最前。英文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 2026-12-26 · v1.1.1-beta 修正文档与技能说明并刷新界面插图
+
+- **文档与技能说明对齐实现**：技能名在所有界面语言中固定为 `discuss-and-plan`，只有列表描述本地化；`/` 菜单按技能名筛选，中文标签“讨论与计划”不能搜到它。中英文 README、DETAIL 与内置技能指南同步修正为当前实现：Live Preview 渲染与链接行为、嵌入式 HTML 可视化、保存时机与快捷键、批注卡片编辑、diff 的可用条件、CLI profile 限制、界面可见标签与已知限制。
+- **插图、锁文件与发布**：刷新 10 张文档截图与动图，`package-lock.json` 记录 `js-yaml` 运行时依赖。版本升至 `1.1.1-beta` 并重新发布 npm 包，使已发布内容与仓库最新版本一致。
+
 ## 2026-12-25 · v1.1.0-beta 支持 Live Preview 手动编辑正文、增量读取与常驻需求研究员
 
 - **Live Preview 直接编辑与批注同屏**：右侧讨论区正文改为基于 CodeMirror 6 的所见即所得 Live Preview（非光标行隐藏 Markdown 标记并渲染样式，光标所在局部展开标记），不提供纯代码模式界面。支持 800 毫秒防抖自动保存与 `Ctrl+S` 立即保存，任务勾选框可直接点击切换，`visualize` 围栏在正文中原位显示为可展开卡片。编辑器引入 esbuild 预构建（`npm run build` 生成根目录 `client.js`，CodeMirror 内联，`react` 与 `react-dom` 使用宿主模块表）。

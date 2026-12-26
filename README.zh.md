@@ -6,7 +6,7 @@
 
 **简体中文** | [English](README.md)
 
-`dsh-discussion-and-plan` 是面向 DeepSeek Harness（DSH）0.3 的插件，当前版本 1.1.0-beta。它在每个工作区提供随工作区共享的讨论区：模型用工具维护 Markdown 讨论草稿，你在右侧边栏以所见即所得的 Live Preview 视图直接修改正文、批注、编辑或解决批注，模型在下一轮讨论中按需读取草稿变化和尚未解决的批注。插件随包提供内置技能 `discuss-and-plan`（“讨论与计划”），适合先讨论清楚、权衡取舍、形成计划，再决定是否动手的场景。界面文案、工具说明与技能列表描述跟随 DSH 的界面语言自动切换中英文，其它语言回退英文；技能名固定为 `discuss-and-plan`，不随界面语言变化。
+`dsh-discussion-and-plan` 是面向 DeepSeek Harness（DSH）0.3 的插件，当前版本 1.1.1-beta。它在每个工作区提供随工作区共享的讨论区：模型用工具维护 Markdown 讨论草稿，你在右侧边栏以所见即所得的 Live Preview 视图直接修改正文、批注、编辑或解决批注，模型在下一轮讨论中按需读取草稿变化和尚未解决的批注。插件随包提供内置技能 `discuss-and-plan`（“讨论与计划”），适合先讨论清楚、权衡取舍、形成计划，再决定是否动手的场景。界面文案、工具说明与技能列表描述跟随 DSH 的界面语言自动切换中英文，其它语言回退英文；技能名固定为 `discuss-and-plan`，不随界面语言变化。
 
 ![讨论区：草稿正文、文字批注与工具栏](docs/media/discussion-area.png)
 
@@ -37,7 +37,7 @@
   dsh plugin --profile <profile> add dsh-discussion-and-plan
   ```
 
-  把 `<profile>` 换成由命令行管理的 profile，例如 `web`。`desktop` 由桌面端插件管理器管理，不能用于 `dsh plugin --profile`。当前版本是预发布版 `1.1.0-beta`；要固定到这个版本，写成 `dsh-discussion-and-plan@1.1.0-beta`。
+  把 `<profile>` 换成由命令行管理的 profile，例如 `web`。`desktop` 由桌面端插件管理器管理，不能用于 `dsh plugin --profile`。当前版本是预发布版 `1.1.1-beta`；要固定到这个版本，写成 `dsh-discussion-and-plan@1.1.1-beta`。
 - **从 GitHub 安装：** 在 DSH 插件管理器的添加插件对话框中输入仓库地址 `https://github.com/Z-Puyu/dsh-discussion-and-plan` 并安装。也可以用命令行：
 
   ```sh
