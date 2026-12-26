@@ -6,7 +6,7 @@
 
 **English** | [简体中文](README.zh.md)
 
-`dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 1.1.1-beta. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, and you read it in the right sidebar in a WYSIWYG Live Preview view, edit the body directly, annotate it, and edit or resolve annotations. In the next round the model reads draft changes and open annotations on demand. The plugin bundles the `discuss-and-plan` skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English. The skill name itself stays `discuss-and-plan` in every language; only its listing description is localised.
+`dsh-discussion-and-plan` is a plugin for DeepSeek Harness (DSH) 0.3, currently at version 1.2.0. It gives each workspace a shared place for discussion: the model maintains a Markdown discussion draft through tools, and you read it in the right sidebar in a WYSIWYG Live Preview view, edit the body directly, annotate it, and edit or resolve annotations. In the next round the model reads draft changes and open annotations on demand. The plugin bundles the `discuss-and-plan` skill for talking a problem through, weighing trade-offs, and settling on a plan before deciding whether to start work. Interface copy, tool descriptions, and the skill's listing description follow the DSH interface language, switching between Simplified Chinese and English with other languages falling back to English. The skill name itself stays `discuss-and-plan` in every language; only its listing description is localised.
 
 ![The Discussion area: a draft, a text annotation, and the toolbar](docs/media/discussion-area-en.png)
 
@@ -37,7 +37,7 @@ The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the 
   dsh plugin --profile <profile> add dsh-discussion-and-plan
   ```
 
-  Replace `<profile>` with a profile managed from the command line, such as `web`. The `desktop` profile is managed by the desktop app's plugin manager and cannot be used with `dsh plugin --profile`. The current version is the pre-release `1.1.1-beta`; to pin it, write `dsh-discussion-and-plan@1.1.1-beta`.
+  Replace `<profile>` with a profile managed from the command line, such as `web`. The `desktop` profile is managed by the desktop app's plugin manager and cannot be used with `dsh plugin --profile`. The current release is `1.2.0`; to pin it, write `dsh-discussion-and-plan@1.2.0`.
 - **Install from GitHub:** in the add-plugin dialog of the DSH plugin manager (**Plugins → Add plugin**), enter the repository address `https://github.com/Z-Puyu/dsh-discussion-and-plan` and install it. You can also use the command line:
 
   ```sh

@@ -2,7 +2,7 @@
 
 [English](DETAIL.md) | **简体中文**
 
-本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 1.1.1-beta）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
+本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 1.2.0）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
 
 ## 术语
 
