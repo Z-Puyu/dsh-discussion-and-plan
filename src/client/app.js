@@ -160,6 +160,9 @@ const TEXT = {
   'live.hideRemote': ['收起模型版本', 'Hide model version'],
   'live.useRemote': ['采用模型版本', 'Use model version'],
   'live.keepMine': ['保留本地修改并覆盖保存', 'Save local edits (overwrite)'],
+  'code.copy': ['复制', 'Copy'],
+  'code.copied': ['已复制', 'Copied'],
+  'link.openHint': ['按住 Ctrl/Cmd 单击打开链接', 'Ctrl/Cmd + click to open link'],
 
   'library.title': ['讨论区 · {count} 份草稿', 'Discussion area · Drafts: {count}'],
   'library.filterAll': ['全部', 'All'],
@@ -612,116 +615,6 @@ function parseBlocks(source) {
   return blocks
 }
 
-/** 正文中一段纯文本的渲染：落在批注区间内的部分包成 .dsp-mark，其余原样输出。 */
-function textWithMarks(text, ctx) {
-  const start = ctx.cursor.pos
-  const end = start + text.length
-  ctx.cursor.pos = end
-  if (ctx.marks.length === 0 || end === start) return text
-  const cuts = [start, end]
-  for (const mark of ctx.marks) {
-    if (mark.start > start && mark.start < end) cuts.push(mark.start)
-    if (mark.end > start && mark.end < end) cuts.push(mark.end)
-  }
-  cuts.sort((a, b) => a - b)
-  const out = []
-  for (let i = 0; i < cuts.length - 1; i++) {
-    const a = cuts[i]
-    const b = cuts[i + 1]
-    if (b <= a) continue
-    const piece = text.slice(a - start, b - start)
-    const ids = ctx.marks.filter(mark => mark.start < b && mark.end > a).map(mark => mark.id)
-    if (ids.length === 0) {
-      out.push(piece)
-      continue
-    }
-    const active = ids.some(id => ctx.activeIds.has(id))
-    const className = 'dsp-mark' + (active ? ' dsp-mark-active' : '') + (ids.includes(ctx.flashId) ? ' dsp-mark-new' : '')
-    out.push(h('span', { key: 'm' + (ctx.key++), className, 'data-comment-ids': ids.join(',') }, piece))
-  }
-  return out
-}
-
-function renderInline(nodes, ctx) {
-  const out = []
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i]
-    if (node.type === 'text') out.push(h(React.Fragment, { key: i }, textWithMarks(node.text, ctx)))
-    else if (node.type === 'code') out.push(h('code', { key: i, className: 'dsp-inline-code' }, textWithMarks(node.text, ctx)))
-    else if (node.type === 'strong') out.push(h('strong', { key: i }, renderInline(node.children, ctx)))
-    else if (node.type === 'em') out.push(h('em', { key: i }, renderInline(node.children, ctx)))
-    else if (node.type === 'strike') out.push(h('del', { key: i }, renderInline(node.children, ctx)))
-    else if (node.type === 'link') {
-      if (/^(https?:|mailto:)/i.test(node.href)) {
-        out.push(h('a', { key: i, href: node.href, target: '_blank', rel: 'noreferrer noopener' }, textWithMarks(node.text, ctx)))
-      } else {
-        out.push(h(React.Fragment, { key: i }, textWithMarks(node.text, ctx), textWithMarks('（' + node.href + '）', ctx)))
-      }
-    }
-  }
-  return out
-}
-
-function mergeOptions(options) {
-  return {
-    cursor: { pos: 0 },
-    marks: Array.isArray(options?.marks) ? options.marks : [],
-    flashId: options?.flashId ?? null,
-    activeIds: options?.activeIds instanceof Set ? options.activeIds : new Set(),
-    visuals: options?.visuals ?? null,
-    key: 0,
-  }
-}
-
-function renderBlocks(blocks, options) {
-  return renderBlockList(blocks, mergeOptions(options))
-}
-
-function renderBlockList(blocks, ctx) {
-  return blocks.map((block, key) => {
-    if (block.type === 'heading') {
-      const tag = 'h' + Math.min(block.level, 6)
-      return h(tag, { key, className: 'dsp-h' + Math.min(block.level, 6) }, renderInline(parseInline(block.text), ctx))
-    }
-    if (block.type === 'paragraph') {
-      return h('p', { key }, renderInline(parseInline(block.text), ctx))
-    }
-    if (block.type === 'code') {
-      const visualPath = visualizePathOfBlock(block)
-      if (visualPath !== null) {
-        const visuals = ctx.visuals
-        if (!visuals || typeof visuals.component !== 'function') return null
-        return h(visuals.component, { key, sessionId: visuals.sessionId, draftId: visuals.draftId ?? null, path: visualPath })
-      }
-      return h('pre', { key, className: 'dsp-code', 'data-lang': block.lang || undefined }, h('code', null, textWithMarks(block.text, ctx)))
-    }
-    if (block.type === 'quote') {
-      return h('blockquote', { key }, renderBlockList(block.blocks, ctx))
-    }
-    if (block.type === 'list') {
-      const items = block.items.map((item, index) => {
-        const children = []
-        if (item.task !== null) {
-          children.push(h('span', { key: 'mark', className: 'dsp-task-mark', 'aria-hidden': true }, textWithMarks(item.task ? '☑' : '☐', ctx)))
-        }
-        children.push(h(React.Fragment, { key: 'text' }, renderInline(parseInline(item.text), ctx)))
-        return h('li', { key: index, className: item.task !== null ? 'dsp-task' : undefined }, children)
-      })
-      return h(block.ordered ? 'ol' : 'ul', { key }, items)
-    }
-    if (block.type === 'table') {
-      return h('div', { key, className: 'dsp-table-wrap' },
-        h('table', null,
-          h('thead', null, h('tr', null, block.header.map((cell, index) => h('th', { key: index }, renderInline(parseInline(cell), ctx))))),
-          block.rows.length > 0 ? h('tbody', null, block.rows.map((row, rowIndex) => h('tr', { key: rowIndex }, row.map((cell, cellIndex) => h('td', { key: cellIndex }, renderInline(parseInline(cell), ctx)))))) : null,
-        ),
-      )
-    }
-    if (block.type === 'hr') return h('hr', { key })
-    return null
-  })
-}
-
 function inlinePlain(nodes) {
   let out = ''
   for (const node of nodes) {
@@ -732,7 +625,7 @@ function inlinePlain(nodes) {
   return out
 }
 
-/** 与 renderBlocks 的 DOM 输出逐字符一致的纯文本，用于定位批注；不含 ol 的序号与任何 UI 装饰。 */
+/** 草稿正文的纯文本投影，用于草稿列表摘要与全文搜索；不含 ol 的序号与任何 UI 装饰。 */
 function plainFromBlocks(blocks) {
   let out = ''
   for (const block of blocks) {
@@ -1362,18 +1255,6 @@ const CSS_TEXT = `
 /* 正文 */
 .dsp-content-wrap { position:relative; padding:16px 18px 28px; }
 .dsp-content { position:relative; color:var(--dsw-alias-label-primary); font-size:13.5px; line-height:1.75; overflow-wrap:anywhere; word-break:break-word; }
-.dsp-content > :first-child { margin-top:0; }
-.dsp-content h1, .dsp-content h2, .dsp-content h3, .dsp-content h4, .dsp-content h5, .dsp-content h6 { margin:1.05em 0 .45em; line-height:1.35; font-weight:650; }
-.dsp-content h1 { font-size:19px; }
-.dsp-content h2 { font-size:16.5px; }
-.dsp-content h3 { font-size:14.5px; }
-.dsp-content h4, .dsp-content h5, .dsp-content h6 { font-size:13.5px; }
-.dsp-content p { margin:0 0 .75em; white-space:pre-wrap; }
-.dsp-content ul, .dsp-content ol { margin:0 0 .8em; padding-left:1.35em; }
-.dsp-content li { margin:.2em 0; }
-.dsp-content li.dsp-task { list-style:none; margin-left:-1.1em; }
-.dsp-task-mark { display:inline-block; width:1.25em; color:var(--dsw-alias-label-secondary); }
-.dsp-code { margin:0 0 .9em; padding:10px 12px; border-radius:10px; background:var(--dsw-alias-bg-layer-2); border:1px solid var(--dsw-alias-border-l1); overflow-x:auto; font-family:ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size:12px; line-height:1.55; white-space:pre; tab-size:2; }
 .dsp-visual { margin:0 0 .9em; border:1px solid var(--dsw-alias-border-l1); border-radius:12px; overflow:hidden; background:var(--dsw-alias-bg-layer-1); }
 .dsp-visual-head { display:flex; align-items:center; gap:6px; padding:5px 6px 5px 11px; border-bottom:1px solid var(--dsw-alias-border-l1); color:var(--dsw-alias-label-secondary); font-size:11.5px; }
 .dsp-visual-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:11px; color:var(--dsw-alias-label-primary); }
@@ -1384,16 +1265,6 @@ const CSS_TEXT = `
 .dsp-visual-state { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:12px 12px; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.5; }
 .dsp-visual-error { color:var(--dsw-alias-state-warn-primary); }
 .dsp-visual-error-text { min-width:0; overflow-wrap:anywhere; }
-.dsp-content code.dsp-inline-code { padding:1px 5px; border-radius:5px; background:var(--dsw-alias-bg-layer-2); font-family:ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size:.92em; }
-.dsp-content blockquote { margin:0 0 .85em; padding:2px 0 2px 12px; border-left:3px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-secondary); }
-.dsp-content blockquote > :last-child { margin-bottom:0; }
-.dsp-content a { color:var(--dsw-alias-brand-primary); text-decoration:underline; text-underline-offset:2px; }
-.dsp-content hr { border:0; border-top:1px solid var(--dsw-alias-border-l1); margin:1.1em 0; }
-.dsp-table-wrap { margin:0 0 .9em; overflow-x:auto; border:1px solid var(--dsw-alias-border-l1); border-radius:10px; }
-.dsp-content table { border-collapse:collapse; width:100%; font-size:12.5px; }
-.dsp-content th, .dsp-content td { padding:6px 9px; text-align:left; vertical-align:top; border-bottom:1px solid var(--dsw-alias-border-l1); }
-.dsp-content th { background:var(--dsw-alias-bg-layer-1); font-weight:600; }
-.dsp-content tr:last-child td { border-bottom:0; }
 .dsp-empty-body { padding:2px 0 8px; color:var(--dsw-alias-label-secondary); font-size:12.5px; }
 .dsp-mark { border-radius:2px; text-decoration:underline dotted; text-decoration-thickness:1.5px; text-underline-offset:3px; text-decoration-color:var(--dsw-alias-brand-primary); cursor:text; transition:background-color .14s ease, text-decoration-color .14s ease; }
 .dsp-mark:hover, .dsp-mark-active { background-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent); text-decoration-style:solid; }
@@ -1402,20 +1273,57 @@ const CSS_TEXT = `
 .dsp-live-host .cm-editor { background:transparent; height:auto; }
 .dsp-live-host .cm-scroller { overflow:visible; font-family:inherit; }
 .dsp-live-host .cm-content { min-height:140px; padding:0; }
+.dsp-live-host .cm-editor .cm-content ::selection, .dsp-live-host .cm-editor.cm-focused .cm-content ::selection { background-color:var(--dsw-alias-bg-document-selection, rgba(59,130,246,.28)) !important; }
 .dsp-cm-h1 { font-size:22px; line-height:1.35; font-weight:700; }
 .dsp-cm-h2 { font-size:19px; line-height:1.4; font-weight:700; }
 .dsp-cm-h3 { font-size:16.5px; line-height:1.45; font-weight:600; }
 .dsp-cm-h4, .dsp-cm-h5, .dsp-cm-h6 { font-size:14.5px; font-weight:600; }
-.dsp-cm-strong { font-weight:600; }
+.dsp-cm-strong { font-weight:700; }
 .dsp-cm-em { font-style:italic; }
 .dsp-cm-strike { text-decoration:line-through; }
-.dsp-cm-inline-code { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:.92em; background:var(--dsw-alias-bg-layer-2); padding:1px 4px; border-radius:4px; }
-.dsp-cm-link { color:var(--dsw-alias-brand-primary); text-decoration:underline; text-underline-offset:2px; }
-.dsp-cm-code-line { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:12.5px; background:var(--dsw-alias-bg-layer-2); }
+.dsp-cm-inline-code { font-family:ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size:.92em; background:var(--dsw-alias-markdown-inline-code, #fafafa); border:.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,.12)); padding:1px 4px; border-radius:4px; }
+.dsp-cm-link { color:var(--dsw-alias-link, #2563eb); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+.dsp-cm-link-plain { color:inherit; }
+.dsp-cm-bullet { display:inline-block; color:var(--dsw-alias-label-secondary); margin-right:2px; }
+.dsp-cm-list-number { color:var(--dsw-alias-label-secondary); font-variant-numeric:tabular-nums; }
+.dsp-cm-code-line { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:12.5px; background:var(--dsw-alias-markdown-code-block, #f9fafb); padding:1px 10px; }
 .dsp-cm-quote-line { color:var(--dsw-alias-label-secondary); border-left:3px solid var(--dsw-alias-border-l2); padding-left:10px !important; }
-.dsp-cm-hr-line { color:var(--dsw-alias-label-tertiary); text-align:center; }
+.dsp-cm-hr-line { padding:0 2px !important; }
+.dsp-cm-hr { display:block; width:100%; border:0; border-top:1px solid var(--dsw-alias-border-l1); margin:10px 0; }
+.dsp-cm-setext-mark-line { font-size:0; line-height:0; min-height:0; height:0; padding:0 !important; }
 .dsp-cm-task-checkbox { margin:0 7px 0 1px; accent-color:var(--dsw-alias-brand-primary); cursor:pointer; vertical-align:middle; }
 .dsp-cm-visual-widget { margin:6px 0 10px; }
+.dsp-cm-code-widget { margin:8px 0 12px; }
+.dsp-cm-code-widget > * { margin:0 !important; }
+.dsp-cm-table-widget { margin:8px 0 12px; }
+.dsp-cm-table-scroll { overflow-x:auto; border:1px solid var(--dsw-alias-border-l1); border-radius:10px; }
+.dsp-cm-table { border-collapse:collapse; width:100%; font-size:12.5px; line-height:1.55; }
+.dsp-cm-table th, .dsp-cm-table td { padding:7px 10px; text-align:left; vertical-align:top; border-bottom:1px solid var(--dsw-alias-border-l1); }
+.dsp-cm-table th { background:var(--dsw-alias-markdown-code-block, #f9fafb); font-weight:600; }
+.dsp-cm-table tr:last-child td { border-bottom:0; }
+.dsp-cm-table-source-line { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:12.5px; background:var(--dsw-alias-markdown-code-block, #f9fafb); }
+.dsp-cm-image-widget { display:inline-block; vertical-align:middle; max-width:100%; margin:4px 0; cursor:pointer; }
+.dsp-cm-image { display:block; max-width:min(100%, 440px); max-height:280px; border-radius:8px; border:1px solid var(--dsw-alias-border-l1); object-fit:contain; }
+.dsp-cm-image-fallback { display:none; padding:8px 12px; border:1px dashed var(--dsw-alias-border-l1); border-radius:8px; color:var(--dsw-alias-label-secondary); font-size:12px; }
+.dsp-cm-image-failed .dsp-cm-image { display:none; }
+.dsp-cm-image-failed .dsp-cm-image-fallback { display:inline-block; }
+.dsp-cm-math-widget { cursor:text; transition:background-color .12s ease; }
+.dsp-cm-math-widget:hover { background-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 5%, transparent); border-radius:6px; }
+.dsp-cm-math-block { display:block; margin:8px 0 12px; padding:10px 14px; text-align:center; overflow-x:auto; border-radius:10px; }
+.dsp-cm-math-inline { display:inline-block; }
+.dsp-cm-math-error { color:var(--dsw-alias-state-warn-primary); }
+.dsp-cm-code-line .tok-keyword { color:#cf222e; }
+.dsp-cm-code-line .tok-string { color:#0a3069; }
+.dsp-cm-code-line .tok-comment { color:#6e7781; }
+.dsp-cm-code-line .tok-number, .dsp-cm-code-line .tok-bool, .dsp-cm-code-line .tok-atom { color:#0550ae; }
+.dsp-cm-code-line .tok-typeName { color:#953800; }
+.dsp-cm-code-line .tok-tagName { color:#116329; }
+body[data-ds-dark-theme] .dsp-cm-code-line .tok-keyword { color:#ff7b72; }
+body[data-ds-dark-theme] .dsp-cm-code-line .tok-string { color:#a5d6ff; }
+body[data-ds-dark-theme] .dsp-cm-code-line .tok-comment { color:#8b949e; }
+body[data-ds-dark-theme] .dsp-cm-code-line .tok-number, body[data-ds-dark-theme] .dsp-cm-code-line .tok-bool, body[data-ds-dark-theme] .dsp-cm-code-line .tok-atom { color:#79c0ff; }
+body[data-ds-dark-theme] .dsp-cm-code-line .tok-typeName { color:#ffa657; }
+body[data-ds-dark-theme] .dsp-cm-code-line .tok-tagName { color:#7ee787; }
 .dsp-mark-editing { background-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent); border-radius:2px; }
 .dsp-mark-focus { background-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 24%, transparent); border-radius:2px; }
 .dsp-live-status { min-height:20px; margin-top:8px; font-size:11.5px; color:var(--dsw-alias-label-tertiary); display:flex; align-items:center; gap:6px; }
@@ -1764,7 +1672,7 @@ export const plugin = {
   inject: ['slots', 'locale'],
   __internal: {
     parseBlocks, parseInline, locateQuote, formatTime, formatRelativeTime,
-    plainFromBlocks, renderBlocks, placeFloating, filterDrafts, groupAnchors, draftPlainText, openCount,
+    plainFromBlocks, placeFloating, filterDrafts, groupAnchors, draftPlainText, openCount,
     draftReference, draftReferenceText, beginDraftDrag, readDraftDrag,
     isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
     visualPathFromFence, visualizePathOfBlock, buildVisualDocument, readVisualTheme, sameWorkspacePath, VISUAL_CSP,
@@ -2523,8 +2431,8 @@ export const plugin = {
             const rects = Array.from(el.getClientRects()).filter(r => r.width > 0 || r.height > 0)
             const rect = rects.length > 0 ? rects[rects.length - 1] : el.getBoundingClientRect()
             if (rect.width === 0 && rect.height === 0) continue
-            // 宽代码块或宽表格内部横向滚动后，引文可能被滚出可视区：这时不画悬空角标。
-            const scroller = el.closest('.dsp-code, .dsp-table-wrap')
+            // 宽表格内部横向滚动后，引文可能被滚出可视区：这时不画悬空角标。
+            const scroller = el.closest('.dsp-cm-table-scroll')
             if (scroller) {
               const clip = scroller.getBoundingClientRect()
               if (rect.right > clip.right + 1 || rect.right < clip.left || rect.top < clip.top - 1 || rect.top > clip.bottom) continue
@@ -2722,6 +2630,19 @@ export const plugin = {
         if (card && !card.pinned && card.editId === null) cancelClose()
       }
 
+      function handleContentClick(event) {
+        const target = event.target
+        if (!target || typeof target.closest !== 'function') return
+        const link = target.closest('[data-dsp-href]')
+        if (!link || !contentRef.current || !contentRef.current.contains(link)) return
+        if (!event.ctrlKey && !event.metaKey) return
+        const href = link.getAttribute('data-dsp-href') || ''
+        if (!/^https?:\/\//i.test(href)) return
+        event.preventDefault()
+        event.stopPropagation()
+        window.open(href, '_blank', 'noopener,noreferrer')
+      }
+
       function handleContentPointerOver(event) {
         if (pointerDownRef.current || editor !== null || selection !== null || (card && (card.pinned || card.editId !== null))) return
         const mark = event.target && typeof event.target.closest === 'function' ? event.target.closest('.dsp-mark') : null
@@ -2799,6 +2720,9 @@ export const plugin = {
         setEditorError(null)
         setSelection(null)
         try { window.getSelection()?.removeAllRanges() } catch { /* ignore */ }
+        // 同步折叠 CM 选区到引文起点（空光标在引文区间内仍保持 touches 展开，同时避免旧选区残留）。
+        const view = editorViewRef.current
+        if (view) view.dispatch({ selection: { anchor: selection.start } })
       }
 
       function openDocComposer() {
@@ -3172,6 +3096,7 @@ export const plugin = {
               onPointerOver: handleContentPointerOver,
               onPointerOut: handleContentPointerOut,
               onPointerLeave: scheduleClose,
+              onClick: handleContentClick,
             }, h(LivePreviewEditor, {
               key: draft.id,
               viewRef: editorViewRef,
@@ -3190,6 +3115,7 @@ export const plugin = {
               editRange,
               focusRange,
               VisualCard,
+              workspacePath: state?.workspace?.path ?? '',
               visualPathFromFence,
             })),
             h('div', { className: 'dsp-badges', 'data-dsp-overlay': '' },

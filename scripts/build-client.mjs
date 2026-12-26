@@ -32,6 +32,8 @@ try {
     '--external:react',
     '--external:react-dom',
     '--external:react-dom/client',
+    '--external:@deepseek-ai/dsh-client-ui-primitives/client',
+    '--loader:.css=text',
     '--legal-comments=none',
     '--minify-whitespace',
     '--charset=utf8',

@@ -25,6 +25,7 @@
     "./client": "./client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
+    "./assets/*": "./lib/assets/*",
     "./icon": "./icon.svg"
   },
   "files": [
@@ -35,9 +36,13 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
+    "lib/assets",
     "screenshots.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "README.zh.md",
+    "CHANGELOG.md",
+    "CHANGELOG.zh.md"
   ],
   "dsh": {
     "bundle": {
@@ -46,6 +51,9 @@
     "client": {
       "platform": "web",
       "immediately": true,
+      "external": [
+        "@deepseek-ai/dsh-client-ui-primitives/client"
+      ],
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-slots",
@@ -73,6 +81,7 @@
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
     "esbuild": "^0.28.2",
+    "katex": "^0.19.2",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

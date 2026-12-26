@@ -26,10 +26,13 @@ plugin = capturedDef.factory(name => {
     return { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }), Fragment: 'Fragment' }
   }
   if (name === 'react-dom') return { createPortal: children => children }
+  if (name === '@deepseek-ai/dsh-client-ui-primitives/client') {
+    return { CodeBlock: function CodeBlock(props) { return { type: 'pre', props, children: [props.code] } } }
+  }
   throw new Error('unexpected require: ' + name)
 })
 const {
-  parseBlocks, parseInline, locateQuote, formatRelativeTime, plainFromBlocks, renderBlocks,
+  parseBlocks, parseInline, locateQuote, formatRelativeTime, plainFromBlocks,
   placeFloating, filterDrafts, groupAnchors, openCount,
   draftReference, draftReferenceText, beginDraftDrag, readDraftDrag,
   isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
@@ -245,26 +248,7 @@ test('右侧标签：等 sidebarRightTabs 与 sidebarRight 就绪后注册类型
   assert.equal(types[0].guide[0].description(), 'Discussion drafts and annotations in the current workspace')
 })
 
-function textOf(node) {
-  if (node === null || node === undefined || typeof node === 'boolean') return ''
-  if (typeof node === 'string' || typeof node === 'number') return String(node)
-  if (Array.isArray(node)) return node.map(textOf).join('')
-  if (typeof node === 'object' && node.children) return node.children.map(textOf).join('')
-  return ''
-}
-
-function markSpansOf(node, out = []) {
-  if (node === null || node === undefined || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const item of node) markSpansOf(item, out)
-    return out
-  }
-  if (typeof node.props?.className === 'string' && node.props.className.includes('dsp-mark')) out.push(node)
-  if (node.children) markSpansOf(node.children, out)
-  return out
-}
-
-test('plainFromBlocks 与 renderBlocks 的文本逐字符一致，且不包含列表序号等装饰', () => {
+test('plainFromBlocks：草稿摘要与搜索纯文本投影正确去除标记且不包含列表序号等装饰', () => {
   const md = [
     '# 标题', '',
     '第一段 **重点** 和 `code` 与 ~~删~~ *斜*', '',
@@ -281,44 +265,7 @@ test('plainFromBlocks 与 renderBlocks 的文本逐字符一致，且不包含�
   const blocks = parseBlocks(md)
   const plain = plainFromBlocks(blocks)
   assert.equal(plain, '标题第一段 重点 和 code 与 删 斜☑完成☐待办一二const a = 1\nconst b = 2引用ABxy站内（#x） 与 外')
-  // 无任何批注时，渲染树的文本与纯文本完全一致。
-  assert.equal(textOf(renderBlocks(blocks)), plain)
-})
-
-test('renderBlocks：批注标记跨行内格式切片，文本不被改动，可叠多个批注', () => {
-  const blocks = parseBlocks('甲乙**丙丁**戊己\n\n引文 与 [链接](https://e.com)')
-  const plain = plainFromBlocks(blocks)
-  assert.equal(plain, '甲乙丙丁戊己引文 与 链接')
-  const tree = renderBlocks(blocks, {
-    marks: [{ id: 'c-1', start: 1, end: 5 }, { id: 'c-2', start: 2, end: 4 }],
-    activeIds: new Set(['c-1']),
-    flashId: 'c-2',
-  })
-  assert.equal(textOf(tree), plain)
-  const spans = markSpansOf(tree)
-  assert.deepEqual(spans.map(span => [span.props['data-comment-ids'], textOf(span)]), [
-    ['c-1', '乙'],
-    ['c-1,c-2', '丙丁'],
-    ['c-1', '戊'],
-  ])
-  assert.match(spans[0].props.className, /dsp-mark-active/)
-  assert.doesNotMatch(spans[0].props.className, /dsp-mark-new/)
-  assert.match(spans[1].props.className, /dsp-mark-active/)
-  assert.match(spans[1].props.className, /dsp-mark-new/)
-  // 批注区间之外的文字保持普通字符串，不额外包裹。
-  assert.equal(textOf(tree), '甲乙丙丁戊己引文 与 链接')
-})
-
-test('renderBlocks：引用块内部继续沿用同一个文本游标，跨块批注不错位', () => {
-  const blocks = parseBlocks('前文甲\n\n> 引用**加粗**乙\n\n后文丙')
-  const plain = plainFromBlocks(blocks)
-  assert.equal(plain, '前文甲引用加粗乙后文丙')
-  // 从第一段末尾的“甲”一直覆盖到引用块里的“加粗乙”，再单独标注“后文”。
-  const tree = renderBlocks(blocks, { marks: [{ id: 'c-1', start: 2, end: 8 }, { id: 'c-2', start: 8, end: 10 }] })
-  assert.equal(textOf(tree), plain)
-  assert.deepEqual(markSpansOf(tree).map(span => [span.props['data-comment-ids'], textOf(span)]), [
-    ['c-1', '甲'], ['c-1', '引用'], ['c-1', '加粗'], ['c-1', '乙'], ['c-2', '后文'],
-  ])
+  assert.ok(!plain.includes('```'), '摘要不含代码围栏')
 })
 
 test('placeFloating：优先上方、放不下翻面、水平夹紧、都不够时留在容器内', () => {
@@ -473,35 +420,14 @@ test('visualPathFromFence：只接受单个相对的 .html 路径', () => {
   }
 })
 
-function componentNodesOf(node, type, out = []) {
-  if (node === null || node === undefined || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const item of node) componentNodesOf(item, type, out)
-    return out
-  }
-  if (node.type === type) out.push(node)
-  if (node.children) componentNodesOf(node.children, type, out)
-  return out
-}
-
-test('visualize 围栏：合法路径不计入批注纯文本，渲染成卡片；其他围栏照旧', () => {
+test('visualize 围栏：合法路径不计入草稿纯文本投影，多行路径不视为合法可视化', () => {
   const md = '前文\n\n```visualize\ncharts/flow.html\n```\n\n后文'
   const blocks = parseBlocks(md)
   assert.equal(visualizePathOfBlock(blocks[1]), 'charts/flow.html')
   assert.equal(plainFromBlocks(blocks), '前文后文')
-  const Card = function VisualCard() {}
-  const tree = renderBlocks(blocks, { visuals: { sessionId: 's1', draftId: 'd-1', component: Card } })
-  const nodes = componentNodesOf(tree, Card)
-  assert.equal(nodes.length, 1)
-  assert.equal(nodes[0].props.path, 'charts/flow.html')
-  assert.equal(nodes[0].props.sessionId, 's1')
-  assert.equal(nodes[0].props.draftId, 'd-1')
-  assert.equal(textOf(tree), '前文后文')
   const plainBlocks = parseBlocks('```visualize\nflow.html\nextra\n```')
   assert.equal(visualizePathOfBlock(plainBlocks[0]), null)
   assert.equal(plainFromBlocks(plainBlocks), 'flow.html\nextra')
-  assert.equal(textOf(renderBlocks(plainBlocks)), 'flow.html\nextra')
-  assert.equal(textOf(renderBlocks(blocks)), '前文后文')
 })
 
 test('buildVisualDocument：沙箱文档带 CSP、主题变量、桥脚本与原始片段', () => {

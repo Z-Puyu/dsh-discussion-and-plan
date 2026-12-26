@@ -1,14 +1,21 @@
 /**
  * 基于 CodeMirror 6 的 Obsidian 式 Live Preview 与自动保存编辑器。
- * 只依赖 react 与 react-dom（均来自宿主共享模块表）以及内联打包的 CodeMirror。
+ * react、react-dom 与宿主 CodeBlock 来自宿主共享模块表（external），CodeMirror 与 KaTeX 内联打包。
  */
 import React from 'react'
 import { createPortal } from 'react-dom'
 import { Annotation, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state'
-import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, placeholder } from '@codemirror/view'
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, placeholder } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { syntaxTree } from '@codemirror/language'
+import { syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown'
+import { classHighlighter } from '@lezer/highlight'
+import { CodeBlock } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import katex from 'katex'
+import katexCssText from 'katex/dist/katex.min.css'
+import { codeLanguageForInfo, extractMathTex, mathMarkdownExtension, parseTableAligns, resolveImageSrc } from './markdown-utils.js'
+
+export { codeLanguageForInfo, extractMathTex, mathMarkdownExtension, parseTableAligns, resolveImageSrc } from './markdown-utils.js'
 
 const h = React.createElement
 const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React
@@ -176,7 +183,54 @@ export function focusSourceRange(view, from, to) {
   return true
 }
 
+/* ------------------------------------------------------- KaTeX 样式与渲染 */
+
+function renderMathHtml(tex, displayMode) {
+  try {
+    return katex.renderToString(tex, { displayMode, throwOnError: false, strict: 'ignore' })
+  } catch {
+    return ''
+  }
+}
+
+let katexStyleEl = null
+let katexStyleRefs = 0
+
+/** 注入指向插件自有资产路由的 KaTeX CSS（剔除 woff/ttf 后备并改写 woff2 路径），带引用计数。 */
+function retainKatexStyles() {
+  katexStyleRefs++
+  if (!katexStyleEl) {
+    const css = katexCssText
+      .replace(/,url\(fonts\/[^)]+\.woff\) format\("woff"\),url\(fonts\/[^)]+\.ttf\) format\("truetype"\)/g, '')
+      .replace(/url\(fonts\/([^)"']+)\.woff2\)/g, (_m, name) => {
+        const url = new URL(`plugins/dsh-discussion-and-plan/assets/katex/fonts/${name}.woff2`, document.baseURI).href
+        return `url(${url})`
+      })
+    katexStyleEl = document.createElement('style')
+    katexStyleEl.setAttribute('data-dsp-katex', '')
+    katexStyleEl.textContent = css
+    document.head.appendChild(katexStyleEl)
+  }
+  return () => {
+    katexStyleRefs = Math.max(0, katexStyleRefs - 1)
+    if (katexStyleRefs === 0 && katexStyleEl) {
+      katexStyleEl.remove()
+      katexStyleEl = null
+    }
+  }
+}
+
+
+
 /* --------------------------------------------------------------- Widget 实现 */
+
+/** 点击 widget 后把光标（或源码选区）放回对应源码位置并聚焦，触发 touches 展开源码。 */
+function revealSourceAt(view, el, anchor, head = anchor) {
+  const base = view.posAtDOM(el, 0)
+  if (typeof base !== 'number' || base < 0) return
+  view.dispatch({ selection: { anchor: base + anchor, head: base + head } })
+  view.focus()
+}
 
 class TaskCheckboxWidget extends WidgetType {
   constructor(checked) {
@@ -226,11 +280,301 @@ class VisualBlockWidget extends WidgetType {
     const wrap = document.createElement('div')
     wrap.className = 'dsp-cm-visual-widget'
     wrap.contentEditable = 'false'
-    this.bridge.add(this.key, this.path, wrap)
+    this.bridge.add(this.key, { kind: 'visual', path: this.path }, wrap)
     return wrap
   }
   destroy() {
     this.bridge.remove(this.key)
+  }
+}
+
+/** 非光标态代码块卡片：通过 bridge 把 DOM 交给 React portal 渲染宿主 CodeBlock。 */
+export class CodeFenceWidget extends WidgetType {
+  constructor(key, code, lang, bodyOffset, bridge) {
+    super()
+    this.key = key
+    this.code = code
+    this.lang = lang
+    this.bodyOffset = bodyOffset // 首行代码相对块替换起点的偏移
+    this.bridge = bridge
+  }
+  eq(other) { return other.key === this.key && other.code === this.code && other.lang === this.lang && other.bodyOffset === this.bodyOffset }
+  ignoreEvent() { return true }
+  get estimatedHeight() { return Math.min(520, this.code.split('\n').length * 19 + 56) }
+  toDOM(view) {
+    const wrap = document.createElement('div')
+    wrap.className = 'dsp-cm-code-widget'
+    wrap.dataset.dspCodeWidget = ''
+    wrap.contentEditable = 'false'
+    wrap.addEventListener('click', event => {
+      if (event.target && typeof event.target.closest === 'function' && event.target.closest('button, a')) return
+      event.preventDefault()
+      let lineOffset = 0
+      const pre = wrap.querySelector('pre')
+      if (pre) {
+        const rect = pre.getBoundingClientRect()
+        const style = getComputedStyle(pre)
+        const lineHeight = parseFloat(style.lineHeight) || 19
+        const padTop = parseFloat(style.paddingTop) || 0
+        lineOffset = Math.max(0, Math.floor((event.clientY - rect.top - padTop) / lineHeight))
+      }
+      // 点击哪一行大致落回对应源码行行首
+      const rel = this.bodyOffset + this.code.split('\n').slice(0, lineOffset).reduce((sum, l) => sum + l.length + 1, 0)
+      const base = view.posAtDOM(wrap, 0)
+      if (typeof base === 'number' && base >= 0) {
+        view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, base + rel) } })
+        view.focus()
+      }
+    })
+    this.bridge.add(this.key, { kind: 'code', code: this.code, lang: this.lang }, wrap)
+    return wrap
+  }
+  destroy() {
+    if (this.bridge) this.bridge.remove(this.key)
+  }
+}
+
+class BulletWidget extends WidgetType {
+  eq() { return true }
+  ignoreEvent() { return true }
+  toDOM() {
+    const span = document.createElement('span')
+    span.className = 'dsp-cm-bullet'
+    span.textContent = '•'
+    return span
+  }
+}
+
+class HrWidget extends WidgetType {
+  eq() { return true }
+  ignoreEvent() { return true }
+  toDOM() {
+    const hr = document.createElement('hr')
+    hr.className = 'dsp-cm-hr'
+    return hr
+  }
+}
+
+function extractInlineCode(raw) {
+  const m = String(raw ?? '').match(/^(`+)([\s\S]*?)(`+)$/)
+  if (!m || m[1].length !== m[3].length) return raw
+  let inner = m[2]
+  if (inner.length > 1 && inner.startsWith(' ') && inner.endsWith(' ') && /[^ ]/.test(inner)) inner = inner.slice(1, -1)
+  return inner
+}
+
+let fragmentParser = null
+
+/**
+ * 表格单元格行内片段的安全 DOM 渲染（节点偏移直接切相对片段字符串）。
+ * 全部文本节点用 textContent/createTextNode，杜绝 XSS。
+ */
+function renderCellFragment(td, rawCell) {
+  if (!fragmentParser) {
+    fragmentParser = markdown({ base: markdownLanguage }).language.parser
+  }
+  const tree = fragmentParser.parse(rawCell)
+
+  const renderRange = (el, node, from, to) => {
+    let pos = from
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (child.from < from || child.to > to) continue
+      if (child.from > pos) el.appendChild(document.createTextNode(rawCell.slice(pos, child.from)))
+      renderNode(el, child)
+      pos = child.to
+    }
+    if (pos < to) el.appendChild(document.createTextNode(rawCell.slice(pos, to)))
+  }
+
+  const renderNode = (el, node) => {
+    const slice = rawCell.slice(node.from, node.to)
+    switch (node.name) {
+      case 'EmphasisMark':
+      case 'StrikethroughMark':
+      case 'CodeMark':
+      case 'LinkMark':
+        return
+      case 'StrongEmphasis': {
+        const strong = document.createElement('strong')
+        renderRange(strong, node, node.from, node.to)
+        el.appendChild(strong)
+        return
+      }
+      case 'Emphasis': {
+        const em = document.createElement('em')
+        renderRange(em, node, node.from, node.to)
+        el.appendChild(em)
+        return
+      }
+      case 'Strikethrough': {
+        const del = document.createElement('del')
+        renderRange(del, node, node.from, node.to)
+        el.appendChild(del)
+        return
+      }
+      case 'InlineCode': {
+        const code = document.createElement('code')
+        code.className = 'dsp-cm-inline-code'
+        code.textContent = extractInlineCode(slice)
+        el.appendChild(code)
+        return
+      }
+      case 'Link':
+      case 'Image': {
+        const marks = node.getChildren('LinkMark')
+        const close = marks.find(m => rawCell.slice(m.from, m.to) === ']')
+        const span = document.createElement('span')
+        span.className = 'dsp-cm-link-plain'
+        if (close) renderRange(span, node, marks[0].to, close.from)
+        else span.textContent = slice
+        el.appendChild(span)
+        return
+      }
+      case 'Escape':
+        el.appendChild(document.createTextNode(slice.slice(1)))
+        return
+      case 'InlineMath': {
+        const span = document.createElement('span')
+        span.className = 'dsp-cm-math-inline'
+        span.innerHTML = renderMathHtml(extractMathTex(slice, false), false)
+        el.appendChild(span)
+        return
+      }
+      default:
+        if (node.firstChild) renderRange(el, node, node.from, node.to)
+        else el.appendChild(document.createTextNode(slice))
+    }
+  }
+
+  for (let child = tree.topNode.firstChild; child; child = child.nextSibling) {
+    renderNode(td, child)
+  }
+}
+
+export class TableWidget extends WidgetType {
+  constructor(key, raw, model, anchorPos) {
+    super()
+    this.key = key
+    this.raw = raw
+    this.model = model // { header: [{from,to}], rows: [[{from,to}]], aligns: [] }
+    this.anchorPos = anchorPos // 块替换区间起点（line.from）
+  }
+  eq(other) { return other.key === this.key && other.raw === this.raw && other.anchorPos === this.anchorPos }
+  ignoreEvent() { return true }
+  get estimatedHeight() { return (this.model.rows.length + 1) * 34 + 20 }
+  toDOM(view) {
+    const wrap = document.createElement('div')
+    wrap.className = 'dsp-cm-table-widget'
+    wrap.dataset.dspTableWidget = ''
+    wrap.contentEditable = 'false'
+    const scroller = document.createElement('div')
+    scroller.className = 'dsp-cm-table-scroll'
+    const table = document.createElement('table')
+    table.className = 'dsp-cm-table'
+
+    const buildRow = (cells, tagName) => {
+      const tr = document.createElement('tr')
+      cells.forEach((cell, index) => {
+        const td = document.createElement(tagName)
+        if (this.model.aligns[index] && this.model.aligns[index] !== 'left') td.style.textAlign = this.model.aligns[index]
+        const cellRel = cell.from - this.anchorPos
+        renderCellFragment(td, view.state.sliceDoc(cell.from, cell.to))
+        td.addEventListener('click', event => {
+          event.preventDefault()
+          event.stopPropagation()
+          const base = view.posAtDOM(wrap, 0)
+          if (typeof base === 'number' && base >= 0) {
+            view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, base + cellRel) } })
+            view.focus()
+          }
+        })
+        tr.appendChild(td)
+      })
+      return tr
+    }
+
+    const thead = document.createElement('thead')
+    thead.appendChild(buildRow(this.model.header, 'th'))
+    table.appendChild(thead)
+    if (this.model.rows.length > 0) {
+      const tbody = document.createElement('tbody')
+      for (const row of this.model.rows) tbody.appendChild(buildRow(row, 'td'))
+      table.appendChild(tbody)
+    }
+    scroller.appendChild(table)
+    wrap.appendChild(scroller)
+    return wrap
+  }
+}
+
+export class ImageWidget extends WidgetType {
+  constructor(key, src, alt, relAnchor) {
+    super()
+    this.key = key
+    this.src = src
+    this.alt = alt
+    this.relAnchor = relAnchor // 相对替换区间起点的偏移
+  }
+  eq(other) { return other.key === this.key && other.src === this.src && other.alt === this.alt && other.relAnchor === this.relAnchor }
+  ignoreEvent() { return true }
+  toDOM(view) {
+    const wrap = document.createElement('span')
+    wrap.className = 'dsp-cm-image-widget'
+    wrap.dataset.dspImageWidget = ''
+    wrap.contentEditable = 'false'
+    wrap.title = this.alt || this.src
+    const img = document.createElement('img')
+    img.className = 'dsp-cm-image'
+    img.src = this.src
+    img.alt = this.alt
+    img.loading = 'lazy'
+    const fallback = document.createElement('span')
+    fallback.className = 'dsp-cm-image-fallback'
+    fallback.textContent = this.alt ? `🖼 ${this.alt}` : '🖼 图片加载失败'
+    img.addEventListener('error', () => wrap.classList.add('dsp-cm-image-failed'))
+    wrap.appendChild(img)
+    wrap.appendChild(fallback)
+    wrap.addEventListener('click', event => {
+      event.preventDefault()
+      event.stopPropagation()
+      const base = view.posAtDOM(wrap, 0)
+      if (typeof base === 'number' && base >= 0) {
+        view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, base + this.relAnchor) } })
+        view.focus()
+      }
+    })
+    return wrap
+  }
+}
+
+export class MathWidget extends WidgetType {
+  constructor(key, tex, displayMode, relAnchor) {
+    super()
+    this.key = key
+    this.tex = tex
+    this.displayMode = displayMode
+    this.relAnchor = relAnchor
+  }
+  eq(other) { return other.key === this.key && other.tex === this.tex && other.displayMode === this.displayMode && other.relAnchor === this.relAnchor }
+  ignoreEvent() { return true }
+  get estimatedHeight() { return this.displayMode ? 64 : 24 }
+  toDOM(view) {
+    const wrap = document.createElement(this.displayMode ? 'div' : 'span')
+    wrap.className = this.displayMode ? 'dsp-cm-math-widget dsp-cm-math-block' : 'dsp-cm-math-widget dsp-cm-math-inline'
+    wrap.dataset.dspMathWidget = this.displayMode ? 'block' : 'inline'
+    wrap.contentEditable = 'false'
+    wrap.innerHTML = renderMathHtml(this.tex, this.displayMode)
+    if (wrap.querySelector('.katex-error')) wrap.classList.add('dsp-cm-math-error')
+    wrap.addEventListener('click', event => {
+      event.preventDefault()
+      event.stopPropagation()
+      const base = view.posAtDOM(wrap, 0)
+      if (typeof base === 'number' && base >= 0) {
+        view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, base + this.relAnchor) } })
+        view.focus()
+      }
+    })
+    return wrap
   }
 }
 
@@ -239,9 +583,13 @@ class VisualBlockWidget extends WidgetType {
 const HEADING_CLASS = {
   ATXHeading1: 'dsp-cm-h1', ATXHeading2: 'dsp-cm-h2', ATXHeading3: 'dsp-cm-h3',
   ATXHeading4: 'dsp-cm-h4', ATXHeading5: 'dsp-cm-h5', ATXHeading6: 'dsp-cm-h6',
+  SetextHeading1: 'dsp-cm-h1', SetextHeading2: 'dsp-cm-h2',
 }
 
-function buildLiveDecorations(state, bridge, visualPathFromFence) {
+function buildLiveDecorations(state, ctxObj) {
+  const { bridge, visualPathFromFence } = ctxObj
+  const workspacePath = ctxObj.getWorkspacePath ? ctxObj.getWorkspacePath() : ''
+  const t = ctxObj.t ?? (key => key)
   const ranges = []
   const pushReplace = (from, to, spec) => {
     // CM6 插件装饰不允许普通替换跨越换行符；含换行的区间跳过隐藏，保证绝不抛错。
@@ -251,19 +599,18 @@ function buildLiveDecorations(state, bridge, visualPathFromFence) {
   }
   const pushMark = (from, to, cls) => { if (to > from) ranges.push(Decoration.mark({ class: cls }).range(from, to)) }
   const pushLine = line => { ranges.push(Decoration.line({ class: line.cls }).range(line.from)) }
-  const addLineClass = (from, cls) => {
-    const first = state.doc.lineAt(from).number
-    const last = state.doc.lineAt(Math.max(from, from - 1)).number
-    for (let n = first; n <= last; n++) {
-      const line = state.doc.line(n)
-      pushLine({ from: line.from, cls })
-    }
-  }
 
-  const touches = (from, to) => state.selection.ranges.some(r => {
-    if (r.empty) return r.from >= from && r.from <= to
-    return r.from < to && r.to > from
-  })
+  const hl = state.field(commentHighlightField)
+  const keepRanges = []
+  for (const r of hl.marks ?? []) keepRanges.push({ from: r.from, to: r.to })
+  if (hl.editRange) keepRanges.push(hl.editRange)
+  if (hl.focusRange) keepRanges.push(hl.focusRange)
+
+  // 统一展开判断：光标/选区触碰，或与任何批注（含编辑中、聚焦区间）重叠时保持源码展开。
+  const touches = (from, to) => {
+    if (state.selection.ranges.some(r => (r.empty ? r.from >= from && r.from <= to : r.from < to && r.to > from))) return true
+    return keepRanges.some(r => r.from < to && r.to > from)
+  }
 
   const nextSpace = pos => (state.sliceDoc(pos, pos + 1) === ' ' ? 1 : 0)
 
@@ -273,20 +620,94 @@ function buildLiveDecorations(state, bridge, visualPathFromFence) {
       if (name === 'FencedCode') {
         const info = node.node.getChild('CodeInfo')
         const textNode = node.node.getChild('CodeText')
-        const lang = info ? state.sliceDoc(info.from, info.to).trim() : ''
-        const path = lang.toLowerCase() === 'visualize' && textNode ? visualPathFromFence(state.sliceDoc(textNode.from, textNode.to)) : null
-        if (path !== null && !touches(node.from, node.to)) {
-          const line = state.doc.lineAt(node.from)
-          const endLine = state.doc.lineAt(node.to)
-          ranges.push(Decoration.replace({ widget: new VisualBlockWidget(path, path, bridge), block: true }).range(line.from, endLine.to))
-          return false
-        }
+        const langRaw = info ? state.sliceDoc(info.from, info.to).trim() : ''
+        const lang = langRaw.split(/\s+/)[0] ?? ''
+        const code = textNode ? state.sliceDoc(textNode.from, textNode.to) : ''
         const fromLine = state.doc.lineAt(node.from)
         const toLine = state.doc.lineAt(node.to)
+        const path = lang.toLowerCase() === 'visualize' && textNode ? visualPathFromFence(code) : null
+        if (path !== null && !touches(node.from, node.to)) {
+          ranges.push(Decoration.replace({ widget: new VisualBlockWidget(path, path, bridge), block: true }).range(fromLine.from, toLine.to))
+          return false
+        }
+        if (path === null && !touches(node.from, node.to)
+          && state.sliceDoc(fromLine.from, node.from).trim() === '' && toLine.to === node.to) {
+          const bodyOffset = fromLine.number < toLine.number ? state.doc.line(fromLine.number + 1).from - fromLine.from : 4
+          const key = `code:${fromLine.from}:${lang}`
+          ranges.push(Decoration.replace({
+            widget: new CodeFenceWidget(key, code, lang, bodyOffset, bridge),
+            block: true,
+          }).range(fromLine.from, toLine.to))
+          return false
+        }
         for (let n = fromLine.number; n <= toLine.number; n++) {
           ranges.push(Decoration.line({ class: 'dsp-cm-code-line' }).range(state.doc.line(n).from))
         }
         return false
+      }
+      if (name === 'DisplayMath') {
+        const fromLine = state.doc.lineAt(node.from)
+        const toLine = state.doc.lineAt(node.to)
+        if (!touches(node.from, node.to) && state.sliceDoc(fromLine.from, node.from).trim() === '' && toLine.to === node.to) {
+          const tex = extractMathTex(state.sliceDoc(node.from, node.to), true)
+          const key = `math-block:${fromLine.from}:${tex}`
+          ranges.push(Decoration.replace({
+            widget: new MathWidget(key, tex, true, node.from - fromLine.from + 2),
+            block: true,
+          }).range(fromLine.from, toLine.to))
+          return false
+        }
+        return false
+      }
+      if (name === 'InlineMath') {
+        if (!touches(node.from, node.to)) {
+          const tex = extractMathTex(state.sliceDoc(node.from, node.to), false)
+          ranges.push(Decoration.replace({
+            widget: new MathWidget(`math-inline:${node.from}:${tex}`, tex, false, 1),
+          }).range(node.from, node.to))
+        }
+        return false
+      }
+      if (name === 'MathMark') {
+        const parent = node.node.parent
+        if (parent && !touches(parent.from, parent.to)) pushReplace(node.from, node.to, {})
+        return false
+      }
+      if (name === 'Table') {
+        const fromLine = state.doc.lineAt(node.from)
+        const toLine = state.doc.lineAt(node.to)
+        const topLevel = state.sliceDoc(fromLine.from, node.from).trim() === '' && toLine.to === node.to
+        if (topLevel && !touches(node.from, node.to)) {
+          const headerNode = node.node.getChild('TableHeader')
+          const header = (headerNode ? headerNode.getChildren('TableCell') : []).map(c => ({ from: c.from, to: c.to }))
+          const rows = node.node.getChildren('TableRow').map(r => r.getChildren('TableCell').map(c => ({ from: c.from, to: c.to })))
+          const aligns = fromLine.number < toLine.number ? parseTableAligns(state.doc.line(fromLine.number + 1).text) : []
+          const raw = state.sliceDoc(node.from, node.to)
+          ranges.push(Decoration.replace({
+            widget: new TableWidget(`table:${fromLine.from}`, raw, { header, rows, aligns }, fromLine.from),
+            block: true,
+          }).range(fromLine.from, toLine.to))
+          return false
+        }
+        for (let n = fromLine.number; n <= toLine.number; n++) {
+          ranges.push(Decoration.line({ class: 'dsp-cm-table-source-line' }).range(state.doc.line(n).from))
+        }
+        return false
+      }
+      if (name === 'Image') {
+        const urlNode = node.node.getChild('URL')
+        const url = urlNode ? state.sliceDoc(urlNode.from, urlNode.to).replace(/^<|>$/g, '') : ''
+        const marks = node.node.getChildren('LinkMark')
+        const close = marks.find(m => state.sliceDoc(m.from, m.to) === ']')
+        const alt = close ? state.sliceDoc(node.from + 2, close.from) : ''
+        const src = resolveImageSrc(url, workspacePath, document.baseURI)
+        if (src && !touches(node.from, node.to)) {
+          ranges.push(Decoration.replace({
+            widget: new ImageWidget(`img:${node.from}:${src}`, src, alt, 0),
+          }).range(node.from, node.to))
+          return false
+        }
+        return true
       }
       if (HEADING_CLASS[name]) {
         const line = state.doc.lineAt(node.from)
@@ -296,7 +717,27 @@ function buildLiveDecorations(state, bridge, visualPathFromFence) {
       if (name === 'HeaderMark') {
         const line = state.doc.lineAt(node.from)
         if (!touches(line.from, line.to) && state.sliceDoc(line.from, node.from).trim() === '') {
+          if (/^[=+-]+$/.test(state.sliceDoc(node.from, node.to)) && node.to - node.from >= 3) {
+            pushLine({ from: line.from, cls: 'dsp-cm-setext-mark-line' })
+          }
           pushReplace(node.from, node.to + nextSpace(node.to), {})
+        }
+        return false
+      }
+      if (name === 'ListMark') {
+        const line = state.doc.lineAt(node.from)
+        const item = node.node.parent
+        const list = item?.parent
+        const isTask = Boolean(item && item.getChild('Task'))
+        if (isTask) {
+          if (!touches(line.from, line.to)) {
+            pushLine({ from: line.from, cls: 'dsp-cm-task-line' })
+            pushReplace(node.from, node.to + (nextSpace(node.to) || (state.sliceDoc(node.to, node.to + 1) === '\t' ? 1 : 0)), {})
+          }
+        } else if (list?.name === 'BulletList') {
+          if (!touches(line.from, line.to)) pushReplace(node.from, node.to, { widget: new BulletWidget() })
+        } else {
+          pushMark(node.from, node.to, 'dsp-cm-list-number')
         }
         return false
       }
@@ -314,18 +755,39 @@ function buildLiveDecorations(state, bridge, visualPathFromFence) {
         if (parent && parent.name === 'InlineCode' && !touches(parent.from, parent.to)) pushReplace(node.from, node.to, {})
         return false
       }
+      if (name === 'Escape') {
+        if (!touches(node.from, node.to) && node.to - node.from === 2) pushReplace(node.from, node.from + 1, {})
+        return false
+      }
       if (name === 'Link') {
         const kids = node.node.getChildren('LinkMark')
-        pushMark(node.from, node.to, 'dsp-cm-link')
-        if (!touches(node.from, node.to) && kids.length >= 2) {
-          const openNext = state.sliceDoc(kids[kids.length - 2].to, node.to)
-          const closeMark = kids.find(k => state.sliceDoc(k.from, k.to) === ']')
-          if (closeMark && openNext.includes('](')) {
-            pushReplace(kids[0].from, kids[0].to, {})
-            pushReplace(closeMark.from, node.to, {})
+        const closeMark = kids.find(k => state.sliceDoc(k.from, k.to) === ']' && state.sliceDoc(k.to, k.to + 1) === '(')
+        const urlNode = node.node.getChild('URL')
+        const href = urlNode ? state.sliceDoc(urlNode.from, urlNode.to).replace(/^<|>$/g, '') : ''
+        const isHttp = /^https?:\/\//i.test(href)
+        if (closeMark && kids[0].to < closeMark.from) {
+          const from = kids[0].to
+          const to = closeMark.from
+          if (isHttp) {
+            ranges.push(Decoration.mark({
+              class: 'dsp-cm-link',
+              attributes: {
+                'data-dsp-href': href,
+                role: 'link',
+                title: `${t('link.openHint')}: ${href}`,
+              },
+            }).range(from, to))
+          } else {
+            pushMark(from, to, 'dsp-cm-link-plain')
           }
+        } else {
+          pushMark(node.from, node.to, 'dsp-cm-link-plain')
         }
-        return false
+        if (!touches(node.from, node.to) && closeMark) {
+          pushReplace(kids[0].from, kids[0].to, {})
+          pushReplace(closeMark.from, node.to, {})
+        }
+        return true
       }
       if (name === 'QuoteMark') {
         const line = state.doc.lineAt(node.from)
@@ -340,13 +802,15 @@ function buildLiveDecorations(state, bridge, visualPathFromFence) {
       }
       if (name === 'HorizontalRule') {
         const line = state.doc.lineAt(node.from)
-        pushLine({ from: line.from, cls: 'dsp-cm-hr-line' })
+        if (!touches(line.from, line.to)) {
+          pushLine({ from: line.from, cls: 'dsp-cm-hr-line' })
+          pushReplace(node.from, node.to, { widget: new HrWidget() })
+        }
         return false
       }
       return true
     },
   })
-  void addLineClass
   return Decoration.set(ranges, true)
 }
 
@@ -385,15 +849,16 @@ function buildHighlightDecorations(state, data) {
   return Decoration.set(ranges, true)
 }
 
-function createPreviewDecorationsField(bridge, visualPathFromFence) {
+function createPreviewDecorationsField(ctxObj) {
   // 含 block 级替换的装饰必须经由 StateField + EditorView.decorations.from 提供（ViewPlugin.decorations 不允许 block 装饰）。
   return StateField.define({
     create(state) {
-      return buildLiveDecorations(state, bridge, visualPathFromFence)
+      return buildLiveDecorations(state, ctxObj)
     },
     update(value, tr) {
-      if (tr.docChanged || tr.selection !== undefined || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
-        return buildLiveDecorations(tr.state, bridge, visualPathFromFence)
+      const hlChanged = tr.state.field(commentHighlightField) !== tr.startState.field(commentHighlightField)
+      if (tr.docChanged || tr.selection !== undefined || hlChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
+        return buildLiveDecorations(tr.state, ctxObj)
       }
       return value
     },
@@ -444,8 +909,8 @@ function editorTheme() {
       borderLeftWidth: '2px',
     },
     '&.cm-focused': { outline: 'none' },
-    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
-      backgroundColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent)',
+    '.cm-content ::selection': {
+      backgroundColor: 'var(--dsw-alias-bg-document-selection, rgba(59, 130, 246, 0.28))',
     },
     '.cm-placeholder': {
       color: 'var(--dsw-alias-label-tertiary)',
@@ -461,11 +926,11 @@ function editorTheme() {
  * props:
  *  viewRef, content, contentRev, onSave, onRefreshRemote, t, lang,
  *  marks（[{start,end,id}] 源码区间）, activeIds, flashId, editRange, focusRange,
- *  VisualCard, sessionId, draftId, visualPathFromFence
+ *  VisualCard, sessionId, draftId, workspacePath, visualPathFromFence
  */
 export function LivePreviewEditor(props) {
   const {
-    viewRef, content, contentRev, onSave, onRefreshRemote, t, VisualCard, sessionId, draftId, visualPathFromFence,
+    viewRef, content, contentRev, onSave, onRefreshRemote, t, VisualCard, sessionId, draftId, workspacePath, visualPathFromFence,
   } = props
   const hostRef = useRef(null)
   const internalViewRef = useRef(null)
@@ -495,14 +960,14 @@ export function LivePreviewEditor(props) {
     const flush = () => {
       const list = Array.from(widgetMapRef.current.values())
       setWidgetEntries(current => {
-        if (current.length === list.length && current.every((item, i) => item.key === list[i].key && item.path === list[i].path && item.el === list[i].el)) return current
+        if (current.length === list.length && current.every((item, i) => item.key === list[i].key && item.data === list[i].data && item.el === list[i].el)) return current
         return list
       })
     }
     bridgeRef.current = {
       pending: false,
-      add(key, path, el) {
-        widgetMapRef.current.set(key, { key, path, el })
+      add(key, data, el) {
+        widgetMapRef.current.set(key, { key, data, el })
         this.schedule()
       },
       remove(key) {
@@ -605,6 +1070,7 @@ export function LivePreviewEditor(props) {
     unmountedRef.current = false
     const host = hostRef.current
     if (!host) return undefined
+    const releaseKatex = retainKatexStyles()
 
     const updateListener = EditorView.updateListener.of(update => {
       if (update.docChanged) {
@@ -632,20 +1098,26 @@ export function LivePreviewEditor(props) {
       ...historyKeymap,
     ])
 
-    const previewField = createPreviewDecorationsField(bridgeRef.current, visualPathFromFence)
+    const previewCtx = {
+      bridge: bridgeRef.current,
+      visualPathFromFence,
+      getWorkspacePath: () => latestPropsRef.current.workspacePath,
+      t: (key, params) => latestPropsRef.current.t(key, params),
+    }
+    const previewField = createPreviewDecorationsField(previewCtx)
     const startState = EditorState.create({
       doc: latestPropsRef.current.content ?? '',
       extensions: [
         history(),
-        drawSelection(),
-        markdown({ base: markdownLanguage }),
+        markdown({ base: markdownLanguage, extensions: mathMarkdownExtension, codeLanguages: codeLanguageForInfo }),
+        syntaxHighlighting(classHighlighter, { fallback: true }),
         saveKeymap,
         EditorState.allowMultipleSelections.of(false),
         placeholder(t('live.placeholder')),
         editorTheme(),
+        commentHighlightField,
         previewField,
         EditorView.decorations.from(previewField),
-        commentHighlightField,
         createCommentHighlightPlugin(),
         updateListener,
         EditorView.lineWrapping,
@@ -663,6 +1135,7 @@ export function LivePreviewEditor(props) {
       internalViewRef.current = null
       widgetMapRef.current.clear()
       view.destroy()
+      releaseKatex()
     }
   }, [])
 
@@ -721,7 +1194,16 @@ export function LivePreviewEditor(props) {
 
   const portals = []
   for (const item of widgetEntries) {
-    portals.push(createPortal(h(VisualCard, { sessionId, draftId, path: item.path }), item.el, item.key))
+    if (item.data.kind === 'code') {
+      portals.push(createPortal(h(CodeBlock, {
+        code: item.data.code,
+        lang: item.data.lang || undefined,
+        copyLabel: t('code.copy'),
+        copiedLabel: t('code.copied'),
+      }), item.el, item.key))
+    } else {
+      portals.push(createPortal(h(VisualCard, { sessionId, draftId, path: item.data.path }), item.el, item.key))
+    }
   }
 
   return h('div', { className: 'dsp-live-root' },

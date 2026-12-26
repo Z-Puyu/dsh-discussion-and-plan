@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import http from 'node:http'
+import { deflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -36,6 +37,32 @@ function esbuildBinary() {
   return join(pkgDir, binName)
 }
 
+function crc32Of(buf) {
+  let c = 0xffffffff
+  for (const b of buf) {
+    c ^= b
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function makeTestPng() {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type), data])
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32Of(body))
+    return Buffer.concat([len, body, crc])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(2, 0); ihdr.writeUInt32BE(2, 4)
+  ihdr[8] = 8; ihdr[9] = 2
+  const raw = Buffer.from([0, 255, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 255, 0])
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
 function fakeHostContext(workspaces) {
   return {
     get(name) {
@@ -49,11 +76,24 @@ function fakeHostContext(workspaces) {
 
 function pageHtml() {
   return `<!doctype html>
-<html><head><meta charset="utf-8"><title>Live Preview E2E</title></head>
+<html><head><meta charset="utf-8"><title>Live Preview E2E</title>
+<style>
+:root {
+  --dsw-alias-bg-base: #ffffff; --dsw-alias-bg-layer-1: #fafafa; --dsw-alias-bg-layer-2: #f4f4f5;
+  --dsw-alias-label-primary: #1a1a1a; --dsw-alias-label-secondary: #666666; --dsw-alias-label-tertiary: #999999;
+  --dsw-alias-border-l1: rgba(0,0,0,0.14); --dsw-alias-border-l2: rgba(0,0,0,0.2);
+  --dsw-alias-brand-primary: #2255cc; --dsw-alias-link: #1d4ed8;
+  --dsw-alias-markdown-inline-code: #f3f4f6; --dsw-alias-markdown-code-block: #f6f8fa;
+  --dsw-alias-bg-document-selection: rgba(59,130,246,0.32);
+  --dsw-alias-interactive-bg-hover: rgba(0,0,0,0.04);
+}
+</style></head>
 <body style="margin:0;padding:16px;">
 <div id="app" style="max-width:760px;"></div>
 <script src="/react-bundle.js"></script>
-<script>window.__ModuleLoader__ = { load(def) { window.__pluginDef = def; } };</script>
+<script>window.__ModuleLoader__ = { load(def) { window.__pluginDef = def; } };
+window.__openedLinks = [];
+window.open = function(url) { window.__openedLinks.push(String(url)); return null; };</script>
 <script src="/client.js"></script>
 <script>
 (function() {
@@ -99,6 +139,19 @@ function pageHtml() {
     var plugin = window.__pluginDef.factory(function(name) {
       if (name === 'react') return R;
       if (name === 'react-dom' || name === 'react-dom/client') return RD;
+      if (name === '@deepseek-ai/dsh-client-ui-primitives/client') {
+        return {
+          CodeBlock: function StubCodeBlock(props) {
+            return R.createElement('div', { className: 'e2e-code-card', 'data-lang': props.lang || '' },
+              R.createElement('div', { className: 'e2e-code-banner', style: { display: 'flex', justifyContent: 'space-between', padding: '6px 12px', fontSize: '11px', borderBottom: '1px solid #ddd' } },
+                R.createElement('span', { className: 'e2e-code-lang' }, props.lang || ''),
+                R.createElement('button', { type: 'button', className: 'e2e-code-copy', onClick: function(e) { e.stopPropagation(); } }, props.copyLabel)
+              ),
+              R.createElement('pre', { style: { margin: 0, padding: '12px 16px', fontFamily: 'monospace', fontSize: '12px', lineHeight: '19px', whiteSpace: 'pre-wrap' } }, props.code)
+            );
+          }
+        };
+      }
       throw new Error('unexpected require: ' + name);
     });
     plugin.apply(ctx);
@@ -158,6 +211,37 @@ test('Live Preview 浏览器端到端：渲染装饰、自动保存、批注、�
       '',
       '- [ ] 第一项任务',
       '',
+      '这一行包含 `inlineCodeSample` 行内代码与 \\*星号转义\\*。',
+      '',
+      '- 无序列表甲',
+      '- 无序列表乙',
+      '',
+      '[示例链接](https://example.com/doc) 与 [内部锚点](#section)',
+      '',
+      'Setext一级标题',
+      '===',
+      '',
+      '```csharp',
+      'class Foo {',
+      '  static int Add(int a, int b) => a + b;',
+      '}',
+      '```',
+      '',
+      '| 列A | 列B |',
+      '| :--- | ---: |',
+      '| 单元格甲 | 12 |',
+      '| 单元格乙 | 34 |',
+      '',
+      '![测试小图](./test-pixel.png)',
+      '',
+      '行内公式 $E = mc^2$ 结束。',
+      '',
+      '$$',
+      '\\frac{a}{b} + 1',
+      '$$',
+      '',
+      '---',
+      '',
       '```visualize',
       'demo.html',
       '```',
@@ -167,6 +251,8 @@ test('Live Preview 浏览器端到端：渲染装饰、自动保存、批注、�
     const visualDir = join(ws, '.dsh', 'discussion', 'visuals', 'drafts', draft.id)
     await mkdir(visualDir, { recursive: true })
     await writeFile(join(visualDir, 'demo.html'), '<div style="padding:12px">可视化测试内容</div>', 'utf8')
+    // 2x2 纯色 PNG，供本地相对路径图片通过 /api/file 加载验证
+    await writeFile(join(ws, 'test-pixel.png'), makeTestPng())
 
     const reactJs = await readFile(reactBundle, 'utf8')
     const html = pageHtml()
@@ -192,6 +278,24 @@ test('Live Preview 浏览器端到端：渲染装饰、自动保存、批注、�
           const code = await readFile(join(rootDir, 'client.js'))
           res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' })
           res.end(code)
+          return
+        }
+        if (req.method === 'GET' && url.pathname.startsWith('/plugins/dsh-discussion-and-plan/assets/')) {
+          const rel = url.pathname.slice('/plugins/dsh-discussion-and-plan/assets/'.length)
+          const filePath = resolve(rootDir, 'lib', 'assets', rel)
+          if (!filePath.startsWith(resolve(rootDir, 'lib', 'assets')) || !existsSync(filePath)) {
+            res.writeHead(404); res.end(); return
+          }
+          res.writeHead(200, { 'content-type': filePath.endsWith('.woff2') ? 'font/woff2' : 'application/octet-stream' })
+          res.end(await readFile(filePath))
+          return
+        }
+        if (req.method === 'GET' && url.pathname === '/api/file') {
+          const requested = url.searchParams.get('path') || ''
+          if (!resolve(requested).startsWith(resolve(ws))) { res.writeHead(403); res.end(); return }
+          if (!existsSync(requested)) { res.writeHead(404); res.end(); return }
+          res.writeHead(200, { 'content-type': 'image/png' })
+          res.end(await readFile(requested))
           return
         }
         if (url.pathname.startsWith('/discussion')) {
@@ -321,6 +425,155 @@ test('Live Preview 浏览器端到端：渲染装饰、自动保存、批注、�
     assert.ok(stored.content.includes('localCollisionInput'), '用户确认覆盖保存后本地修改已写盘')
     const modelReadAfterConflict = await tools[1].execute({ ref: draft.id }, execFor)
     assert.match(modelReadAfterConflict, /localCollisionInput/)
+
+    // 6. Markdown 渲染与选区专项验证（放在冲突测试后，避免前面拖动光标影响模型 diff 偏移）。
+    // 先把光标归位到首行普通段落，让所有块收起为非光标预览态。
+    const clickFirstParagraph = async () => {
+      await page.locator('.cm-line', { hasText: '第一段普通开场文字' }).first().click({ position: { x: 4, y: 8 } })
+      await page.waitForTimeout(220)
+    }
+    await clickFirstParagraph()
+
+    // 6a. 行内代码背景非纯白且有细边框，转义反斜杠隐藏。
+    const inlineCode = page.locator('.dsp-cm-inline-code', { hasText: 'inlineCodeSample' })
+    await inlineCode.waitFor({ timeout: 5000 })
+    const inlineStyle = await inlineCode.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return { backgroundColor: cs.backgroundColor, borderTopWidth: cs.borderTopWidth }
+    })
+    assert.equal(inlineStyle.backgroundColor, 'rgb(243, 244, 246)', '行内代码使用浅灰底色而非纯白/透明')
+    assert.notEqual(inlineStyle.borderTopWidth, '0px', '行内代码有可见细边框')
+    const escapeLineText = await page.locator('.cm-line', { hasText: '行内代码' }).innerText()
+    assert.ok(!escapeLineText.includes('\\*'), `非光标态隐藏转义反斜杠，实际：${escapeLineText}`)
+    assert.ok(escapeLineText.includes('*星号转义*'), '转义后的星号字符保留显示')
+
+    // 6b. 行内代码选中背景色可见（原生 ::selection 不被透明/白底遮挡）。
+    const icBox = await inlineCode.boundingBox()
+    await page.mouse.move(icBox.x + 2, icBox.y + icBox.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(icBox.x + icBox.width - 4, icBox.y + icBox.height / 2, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForTimeout(260)
+    const selectionInfo = await page.evaluate(() => {
+      const el = document.querySelector('.dsp-cm-inline-code')
+      const cs = getComputedStyle(el, '::selection')
+      return { text: window.getSelection()?.toString() || '', bg: cs.backgroundColor }
+    })
+    assert.ok(selectionInfo.text.length > 0, `拖选行内代码后原生选区非空，实际：${JSON.stringify(selectionInfo)}`)
+    assert.notEqual(selectionInfo.bg, 'rgba(0, 0, 0, 0)', '::selection 背景不透明')
+    assert.notEqual(selectionInfo.bg, 'rgb(255, 255, 255)', '::selection 背景不是白色')
+    await page.keyboard.press('Escape')
+    await clickFirstParagraph()
+
+    // 6c. 代码块收起为卡片：不显示围栏、显示语言标签与代码正文；点击代码区展开源码，移出再收起。
+    const codeCard = page.locator('.dsp-cm-code-widget')
+    await codeCard.waitFor({ timeout: 5000 })
+    assert.equal(await codeCard.locator('.e2e-code-card').getAttribute('data-lang'), 'csharp')
+    assert.ok((await codeCard.innerText()).includes('class Foo'))
+    assert.ok(!(await codeCard.innerText()).includes('```'), '代码卡片不显示围栏')
+    assert.ok((await codeCard.locator('.e2e-code-lang').innerText()).includes('csharp'), '显示 csharp 语言标签')
+    await codeCard.locator('pre').click({ position: { x: 20, y: 12 } })
+    await page.waitForTimeout(250)
+    assert.ok((await page.locator('.cm-content').innerText()).includes('```csharp'), '点击代码卡片后展开源码显示围栏')
+    // 展开态源码代码行也能拖选并看到选区背景。
+    const codeLineBox = await page.locator('.dsp-cm-code-line', { hasText: 'static int Add' }).boundingBox()
+    assert.ok(codeLineBox, '展开态代码行存在')
+    await page.mouse.move(codeLineBox.x + 4, codeLineBox.y + codeLineBox.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(codeLineBox.x + 90, codeLineBox.y + codeLineBox.height / 2, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForTimeout(250)
+    assert.ok((await page.evaluate(() => window.getSelection()?.toString() || '')).length > 0, '代码源码文字可正常拖选')
+    await page.keyboard.press('Escape')
+    await clickFirstParagraph()
+    await page.waitForSelector('.dsp-cm-code-widget', { timeout: 5000 })
+
+    // 6d. 列表圆点替换字面 -、任务列表不显示前导 -、分隔线画成横线。
+    const bulletLine = await page.locator('.cm-line', { hasText: '无序列表甲' }).innerText()
+    assert.ok(!bulletLine.trimStart().startsWith('-'), `无序列表不显示字面 -，实际：${JSON.stringify(bulletLine)}`)
+    assert.ok((await page.locator('.dsp-cm-bullet').count()) >= 2, '渲染无序列表圆点')
+    const taskLine = await page.locator('.cm-line', { hasText: '第一项任务' }).innerText()
+    assert.ok(!taskLine.includes('-'), `任务列表不残留 -，实际：${JSON.stringify(taskLine)}`)
+    assert.ok((await page.locator('.dsp-cm-hr').count()) >= 1, '分隔线渲染为 hr 横线')
+
+    // 6e. 链接：普通单击不弹浏览器，Ctrl+单击调用 window.open，非 http 链接无可点属性。
+    const linkSpan = page.locator('[data-dsp-href="https://example.com/doc"]')
+    await linkSpan.waitFor({ timeout: 5000 })
+    await linkSpan.click()
+    await page.waitForTimeout(200)
+    assert.deepEqual(await page.evaluate(() => window.__openedLinks), [], '普通单击链接不打开网页')
+    await clickFirstParagraph()
+    const linkSpan2 = page.locator('[data-dsp-href="https://example.com/doc"]')
+    await linkSpan2.waitFor({ timeout: 5000 })
+    await linkSpan2.click({ modifiers: ['Control'] })
+    await page.waitForTimeout(200)
+    assert.ok((await page.evaluate(() => window.__openedLinks)).includes('https://example.com/doc'), 'Ctrl+单击打开链接 URL')
+    assert.equal(await page.locator('[data-dsp-href="#section"]').count(), 0, '非 http 链接不带可点 href 属性')
+    await clickFirstParagraph()
+
+    // 6f. Setext 标题样式与表格渲染、点击单元格展开源码编辑。
+    assert.ok((await page.locator('.cm-line.dsp-cm-h1', { hasText: 'Setext一级标题' }).count()) >= 1, 'Setext 标题应用 h1 字号样式')
+    const tableWidget = page.locator('.dsp-cm-table-widget')
+    await tableWidget.waitFor({ timeout: 5000 })
+    assert.ok((await tableWidget.innerText()).includes('单元格甲'))
+    assert.ok(!(await page.locator('.cm-content').innerText()).includes(':---'), '收起表格不显示分隔行')
+    const align = await tableWidget.locator('th').nth(1).evaluate(el => getComputedStyle(el).textAlign)
+    assert.equal(align, 'right', '第二列表头按 ---: 右对齐')
+    await tableWidget.locator('td', { hasText: '单元格乙' }).click()
+    await page.waitForTimeout(250)
+    assert.equal(await page.locator('.dsp-cm-table-widget').count(), 0, '点击单元格后表格展开源码')
+    assert.ok((await page.locator('.dsp-cm-table-source-line').count()) >= 3, '展开后显示表格源码行')
+    await clickFirstParagraph()
+    await page.waitForSelector('.dsp-cm-table-widget', { timeout: 5000 })
+
+    // 6g. 图片缩略图从 /api/file 真实加载解码，点击展开源码。
+    const imgEl = page.locator('.dsp-cm-image-widget img.dsp-cm-image')
+    await imgEl.waitFor({ timeout: 5000 })
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.dsp-cm-image-widget img.dsp-cm-image')
+      return img && img.complete && img.naturalWidth > 0
+    }, { timeout: 5000 })
+    assert.ok((await imgEl.getAttribute('src')).includes('/api/file?path='), '本地图片走宿主 /api/file 接口')
+    await page.locator('.dsp-cm-image-widget').click()
+    await page.waitForTimeout(250)
+    assert.ok((await page.locator('.cm-content').innerText()).includes('![测试小图](./test-pixel.png)'), '点击缩略图展开图片源码')
+    await clickFirstParagraph()
+    await page.waitForSelector('.dsp-cm-image-widget', { timeout: 5000 })
+
+    // 6h. 数学公式渲染为 KaTeX，字体可从插件资产路由加载，点击进入源码编辑。
+    await page.waitForSelector('.dsp-cm-math-inline .katex', { timeout: 5000 })
+    await page.waitForSelector('.dsp-cm-math-block .katex-display', { timeout: 5000 })
+    const mathText = await page.locator('.cm-content').innerText()
+    assert.ok(!mathText.includes('$$'), '非光标态块级公式不显示 $$ 围栏')
+    const fontLoaded = await page.evaluate(async () => {
+      const el = document.querySelector('.dsp-cm-math-block .katex')
+      const family = getComputedStyle(el).fontFamily
+      await document.fonts.load('16px KaTeX_Main').catch(() => [])
+      const fonts = await document.fonts.load('16px KaTeX_Main')
+      return { family, count: fonts.length }
+    })
+    assert.ok(fontLoaded.family.includes('KaTeX_Main'), `公式使用 KaTeX_Main 字体：${fontLoaded.family}`)
+    assert.ok(fontLoaded.count > 0, 'KaTeX woff2 字体从插件资产路由真实加载成功')
+    await page.locator('.dsp-cm-math-block').click()
+    await page.waitForTimeout(250)
+    assert.ok((await page.locator('.cm-content').innerText()).includes('$$'), '点击块级公式展开 $$ 源码')
+    await clickFirstParagraph()
+    await page.waitForSelector('.dsp-cm-math-block', { timeout: 5000 })
+
+    // 6i. 块内有批注时保持源码展开：给代码块一行预置文字批注并触发同步，代码块不收回卡片。
+    const modelState = (await service.state({ sessionId: 'e2e-session' })).drafts.find(d => d.id === draft.id)
+    await tools[1].execute({ ref: draft.id }, execFor)
+    await tools[2].execute({ ref: draft.id, content: modelState.content + '\n\n批注专用代码块引文\n\n```txt\ninsideCommentFenceWord\n```\n' }, execFor)
+    await page.waitForTimeout(1600)
+    const createdComment = await service.addComment({ sessionId: 'e2e-session' }, {
+      draftId: draft.id, quote: 'insideCommentFenceWord', before: '', after: '', body: '代码块内部批注测试',
+    })
+    assert.ok(createdComment, '后端批注创建成功')
+    await clickFirstParagraph()
+    const markedEl = page.locator('[data-comment-ids].dsp-mark', { hasText: 'insideCommentFenceWord' })
+    await markedEl.waitFor({ timeout: 6000 })
+    const rectCount = await markedEl.evaluate(el => Array.from(el.getClientRects()).filter(r => r.width > 0).length)
+    assert.ok(rectCount > 0, '批注区间在源码展开时可见且有非零矩形')
 
     assert.deepEqual(runtimeErrors, [], '整个交互过程中无未捕获的浏览器运行时异常')
   } finally {

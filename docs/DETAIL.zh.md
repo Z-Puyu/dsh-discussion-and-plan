@@ -120,7 +120,7 @@ Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMi
 
 ## 界面行为
 
-客户端源码在 `src/client/`（入口 `index.js`、界面与批注 `app.js`、Live Preview 编辑器 `editor.js`），通过 esbuild 脚本 [scripts/build-client.mjs](../scripts/build-client.mjs) 预构建为根目录 [client.js](../client.js)，再通过 DSH 的模块加载器注册。CodeMirror 6 等依赖内联在 `client.js` 中，运行时只通过模块表 `require('react')` 与 `require('react-dom')`（均为宿主共享模块表提供的模块），并使用宿主的公开槽位和服务。修改客户端源码后需运行 `npm run build`（`npm test` 会自动先构建）重新生成 `client.js`，不要直接手改构建产物。客户端注入宿主的 `locale` 服务，以命名空间 `discussion-plan` 注册中英两套界面字典；文案、按钮、提示、确认框、校验错误与相对时间都按当前界面语言显示。Host 返回并直接展示给用户的错误在界面按错误码取当前语言文案，不直接透传服务端的中文文本；自动保存失败时，编辑器底部在本地化提示后附加的原始错误详情除外。宿主界面语言为中文时使用简体中文，其它语言回退英文。
+客户端源码在 `src/client/`（入口 `index.js`、界面与批注 `app.js`、Live Preview 编辑器 `editor.js`、纯工具函数 `markdown-utils.js`），通过 esbuild 脚本 [scripts/build-client.mjs](../scripts/build-client.mjs) 预构建为根目录 [client.js](../client.js)，再通过 DSH 的模块加载器注册。CodeMirror 6 与 KaTeX 等依赖内联在 `client.js` 中，运行时通过模块表 `require` 的只有 `react`、`react-dom`、`react-dom/client` 以及外部模块 `@deepseek-ai/dsh-client-ui-primitives/client`（在 `package.json` 的 `dsh.client.external` 声明，提供代码块卡片 `<CodeBlock>`），并使用宿主的公开槽位和服务。KaTeX 的 20 个 woff2 字体随包放在 `lib/assets/katex/fonts/`，通过包导出 `./assets/*` 和宿主 `/plugins/dsh-discussion-and-plan/assets/` 资产路由加载；KaTeX 样式在运行时把 `woff2` 的 `url(...)` 改写为该资产路由地址并注入页面（剔除 `woff`/`ttf` 后备引用），不依赖宿主是否全局注入 KaTeX 样式。修改客户端源码后需运行 `npm run build`（`npm test` 会自动先构建）重新生成 `client.js`，不要直接手改构建产物。客户端注入宿主的 `locale` 服务，以命名空间 `discussion-plan` 注册中英两套界面字典；文案、按钮、提示、确认框、校验错误与相对时间都按当前界面语言显示。Host 返回并直接展示给用户的错误在界面按错误码取当前语言文案，不直接透传服务端的中文文本；自动保存失败时，编辑器底部在本地化提示后附加的原始错误详情除外。宿主界面语言为中文时使用简体中文，其它语言回退英文。
 
 已打开的讨论区与会话面板通过 `ctx.locale` 的订阅和组件自带的语言订阅重新渲染；右侧标签标题另外注册到 `sidebar.right.pane.tab.title` 标题席位，不依赖标签打开时捕获的初始标题。Host 侧读取的是设置服务中持久化的界面语言偏好，所以工具说明与技能列表描述比客户端界面晚一次设置写入，从下一个模型步骤或下一次技能读取生效。
 
@@ -131,7 +131,7 @@ Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMi
 - **阅读视图头部与批注工具栏**：头部在桌面宽度下排成两行。第一行左侧是带列表图标、圆角边框和底色的“全部草稿”按钮，点击进入草稿列表页；紧接在按钮右侧是当前草稿的标题。标题前有一个点阵拖拽手柄：16 像素的握把点阵图标放在带边框与底色的小方块里，使用不透明的次级文字色，不带文字标签；悬停标题时手柄变为品牌色。整行标题可拖到输入框插入引用（见“拖拽草稿到输入框”），悬停标题文字或手柄时的提示都是“可拖拽标题到会话输入框中引用本草稿”。标题过长时以省略号收尾，没有草稿时这一行只显示“讨论区”标识。第二行依次是工作区标题（悬停显示完整路径）、当前草稿 id 和批注工具栏：点击 id 复制成功时显示“已复制”，失败时显示“复制失败”，约 1.5 秒后恢复。批注工具栏紧接在草稿 id 右边，是一张带边框与底色的圆角小卡片，内含三个带图标和文字的按钮：“文档级批注”（加号）、“批注总览”（气泡；有未解决批注时在文字后显示数量徽标）和“在会话中引用本草稿”（链环图标，把当前草稿的引用芯片插入当前会话输入框的光标处）。工具栏放不下时按钮可换行。“全部草稿”与工具栏按钮悬停时使用宿主的交互悬停背景色（`--dsw-alias-interactive-bg-hover`），文字或图标同时变为品牌色；浅色主题下宿主的分层背景色相同，不用它们表现悬停。头部保持吸顶，工具栏随头部固定，不随正文滚动；面板过窄时第二行可以换行，工作区标题先收缩省略。打开批注总览时工具栏被总览覆盖，关闭后焦点回到“批注总览”按钮。正在写批注或编辑批注时，“全部草稿”按钮与这两个入口暂时禁用，草稿标题也不可拖，先保存或取消才能离开。
 - **当前草稿**：标签的导航参数带 `draftId`、从会话面板打开草稿或模型自动打开时，都选中对应草稿并切回阅读视图。否则保留已有选择；所选草稿不在列表中时，依次回退到该会话涉及列表中的第一份草稿、工作区最近更新的草稿。切换草稿会清空临时选区、关闭批注编辑器与浮卡、关闭批注总览、清空提示，并滚回顶部。
 - **记入涉及列表**：标签可见并显示了某份草稿时，界面会调用 `POST /discussion/touch` 把它记入当前会话的涉及列表；它已经在最前时数据不变。切换草稿或会话后显示到的草稿也按同样方式记入。因此在右侧查看或切换到工作区里的另一份草稿，也会让它出现在该会话的会话面板中。
-- **正文（Live Preview 编辑）**：使用 CodeMirror 6 直接编辑 Markdown 源码并做实时装饰（基于 Lezer 语法树节点，代码块内部不做行内样式替换）：非选区节点隐藏 `#`、`**`、链接括号 URL 等标记并渲染为标题、粗体、链接等排版样式，光标或选区触及的语法节点展开原始标记，移开后收起；不提供纯代码模式界面或左右分栏。任务标记渲染为可点击勾选框（点击 dispatch 修改 `[ ]`/`[x]` 并触发自动保存）；`visualize` 围栏在光标不在块内时用原子 Widget 挂载现有 `VisualCard` 卡片（光标进入块内显示源码便于改路径），普通代码块保留围栏行和等宽样式。支持 800 毫秒防抖自动保存与 `Ctrl+S`（macOS 为 `⌘+S`）立即保存（底部小字提示“等待自动保存…”/“正在保存…”/“已保存”，失败时可点“重试”）。没有草稿时显示“这个工作区还没有讨论草稿”和使用提示；正文为空时显示编辑器占位提示“在这里直接输入或修改 Markdown 正文…”，顶部入口仍可使用。顶部刷新失败时保留旧内容并在正文上方提示“暂时无法刷新，稍后会自动重试。”。
+- **正文（Live Preview 编辑）**：使用 CodeMirror 6 直接编辑 Markdown 源码并做实时装饰（基于 Lezer 语法树节点与自定义 LaTeX 数学扩展）：未展开节点隐藏 `#`、`**`、列表 `-`、代码围栏、公式定界符、链接括号 URL 等标记并渲染为对应排版样式或块级 Widget，光标或选区触及、或与批注区间重叠的语法节点展开原始标记，移开且与批注无重叠后收起；不提供纯代码模式界面或左右分栏。选区使用浏览器原生选区（未启用 `drawSelection` 的负 z-index 图层），并通过高优先级 `::selection` 规则把背景设为宿主选区色 `--dsw-alias-bg-document-selection`，确保在代码底色与行内代码背景上仍然清晰可见。任务标记渲染为可点击勾选框（点击 dispatch 修改 `[ ]`/`[x]` 并触发自动保存）；`visualize` 围栏在光标不在块内时挂载 `VisualCard` 卡片；普通代码块在光标不在块内时挂载宿主 `<CodeBlock>` 卡片，点击卡片代码区把光标放回对应源码行并展开源码编辑。支持 800 毫秒防抖自动保存与 `Ctrl+S`（macOS 为 `⌘+S`）立即保存（底部小字提示“等待自动保存…”/“正在保存…”/“已保存”，失败时可点“重试”）。没有草稿时显示“这个工作区还没有讨论草稿”和使用提示；正文为空时显示编辑器占位提示“在这里直接输入或修改 Markdown 正文…”，顶部入口仍可使用。顶部刷新失败时保留旧内容并在正文上方提示“暂时无法刷新，稍后会自动重试。”。
 - **正文远端同步与 409 冲突提示**：本地无未保存输入（非 dirty）时，轮询或保存响应带来的模型新正文通过最小变更区间（公共前后缀裁剪）事务写入编辑器，并标记不进入用户的撤销历史（光标随 changeset 映射平移）。本地有未落盘输入时先等自动保存，不应用远端文本。若自动保存收到 409 `DRAFT_CONFLICT`（模型在防抖窗口内写过正文），保留编辑器本地文本并暂停自动保存，在编辑器上方显示扁平提示条，提供“查看模型版本”（展开只读全文）、“采用模型版本”（替换为模型版，可 `Ctrl+Z`，macOS 为 `⌘+Z`，撤销找回）与“保留本地修改并覆盖保存”（以最新 `contentRev` 为基准带 `force: true` 保存本地文本）。冲突期间编辑器内容不被后续轮询覆盖。
 - **正文内批注标注**：未解决文字批注引用的文字带品牌色虚线下划线；悬停或对应浮卡打开时加浅色底并变为实线。每条文字批注在最后一段引用文字的最后一个行框右上角放一个 16px 圆形角标，显示气泡图标；位置相近（纵向相差小于 12px、横向相差小于 20px）的角标合并成一个，并显示批注数量。角标是真实按钮，可点击、可键盘聚焦。已解决批注不在正文标注；失效批注和文档级批注不在正文标注。
 - **批注浮卡**：鼠标悬停在引文或角标上约 200 毫秒后，在锚点下方 8px 处浮出卡片（空间不足时翻到上方，左右夹紧在侧栏内，始终让出吸顶头部）。浮层高度不超过头部以下的可用区域，内容较多时在浮层内部滚动，保证底部的“编辑”“解决”或保存按钮可达。鼠标可以移入卡片继续查看、编辑或解决，移出后约 220 毫秒收起；点击角标会把卡片固定住。查看状态下点击外部或按 Esc 关闭卡片，按 Esc 时把焦点还给触发它的角标；编辑状态下点击外部会保留输入、不关闭卡片，按 Esc 取消编辑并回到查看状态，保存进行中不响应 Esc。卡片内每条批注显示引文（最多两行，文档级批注显示“文档级批注”标签）、批注全文、相对时间、“原文已变更”提示（找不到时）以及“编辑”“解决”按钮；同一角标下的多条批注纵向排列。卡片内的编辑区包含引文、自动聚焦的多行输入框、`已输入/5000` 字数提示、“取消”和“保存”；支持 Ctrl/⌘+Enter 保存。保存失败保留输入并显示错误；编辑中的批注被模型解决时退出编辑并提示。
@@ -164,14 +164,18 @@ Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMi
 
 ### 支持的 Markdown
 
-讨论区正文由基于 CodeMirror 6 的 Live Preview 显示（见上文“正文（Live Preview 编辑）”），不经过旧的 `renderBlocks` 渲染。Lezer Markdown 语法树驱动的装饰提供以下效果：
+讨论区正文由基于 CodeMirror 6 的 Live Preview 显示（见上文“正文（Live Preview 编辑）”），装饰由 Lezer Markdown 语法树和自定义数学扩展驱动。所有隐藏标记和块级 Widget 共用一个展开判断：光标/选区触碰区间，或区间与任一未解决批注、`editRange`（正在编辑的引文）、`focusRange`（聚焦区间）相交时展开源码。展开源码后所有批注高亮 `.dsp-mark`、角标锚点与源码偏移保持一致。
 
-- **块级与行内样式**：1 到 6 级标题、粗体、斜体、删除线、行内代码、引用和分隔线显示对应的排版样式；光标或选区进入相应语法节点时展开原始 Markdown 标记，移开后收起。
-- **代码块**：围栏代码块（三个及以上反引号或波浪线，可带语言标记）显示为等宽行样式，不执行代码。标注为 `visualize` 且内容是合法相对 `.html` 路径的围栏，在光标不在块内时显示为可视化卡片并挂载 iframe，光标进入后显示源码以便修改路径；路径不合法时按普通代码块显示。
-- **任务列表**：`- [ ]` 与 `- [x]` 的任务标记显示为可点击的勾选框，点击会改写源码并触发自动保存。
-- **普通 Markdown 限制**：普通无序、有序列表保留 Markdown 标记；简单表格和原始 HTML 按源码文字显示，不渲染表格、不执行脚本；Markdown 图片语法不内嵌显示；Mermaid 围栏不渲染成图。链接只应用品牌色下划线样式，在讨论区内不会打开。
+- **标题与行内样式**：ATX 1 到 6 级标题和 Setext 一级/二级标题显示标题字号与字重（Setext 的下划线行在非展开态隐藏标记并压缩行高）；粗体（700 字重）、斜体、删除线、行内代码（`--dsw-alias-markdown-inline-code` 底色加细边框）和引用左边框直接渲染。转义标点（`Escape` 节点，如 `\*`）在非展开态隐藏反斜杠、保留标点本身。
+- **代码块**：顶层普通围栏代码块在非展开态整块替换为 React portal 渲染的宿主 `<CodeBlock>`（shiki 语法高亮支持 C# 等全语言，语言名取自 `CodeInfo` 首个词，自带语言标签与“复制”按钮，文案键 `code.copy`/`code.copied`），不执行代码。点击卡片代码区域（非按钮）按点击位置估算行号把空光标 dispatch 到对应源码行首并聚焦，展开为 `.dsp-cm-code-line` 源码行；展开态对 JavaScript/TypeScript/JSX/TSX/CSS/HTML/Markdown 等已随 `lang-markdown` 内联的语言通过 `codeLanguages` 叠加 Lezer `classHighlighter` 着色，其他语言展开态为等宽源码。块引用或列表内嵌套的代码块不做整块替换，退回源码行样式。
+- **列表与分隔线**：无序列表的 `-`、`*`、`+` 标记在非展开态替换为 `•` 圆点 widget，有序列表 `ListMark` 保留数字序号并弱化着色，源码原有的缩进空白保留层级；任务列表的 `- ` 在非展开态连同标记一起隐藏，只留可点击勾选框。`HorizontalRule` 在非展开态替换为 `<hr>` 横线 widget。
+- **链接**：`Link` 节点用 `Decoration.mark` 给 `[` 与 `]` 之间的文字加 `.dsp-cm-link` 样式（宿主链接色 `--dsw-alias-link`）和 `data-dsp-href` 属性，保留真实字符 DOM 以支持部分选中加批注。非展开态隐藏 `[` 和 `](url)`；`http:`/`https:` 链接在按住 `Ctrl` 或 `Cmd` 单击时通过容器事件委托调用 `window.open(url, '_blank', 'noopener,noreferrer')`（桌面端 Electron 主窗口拦截后转系统默认浏览器打开），普通单击只移动光标并展开链接源码。非 `http(s)` 链接（含 `mailto:`，桌面端 `window.open` 不支持）不加下划线与 `data-dsp-href`。
+- **表格**：顶层独立 GFM 表格（首末行前缀仅空白）在非展开态整块替换为 `<table>` widget（表头 `<th>`、数据行 `<td>`，按分隔行冒号解析 `textAlign` 对齐；单元格内用安全 DOM 渲染粗斜体、行内代码、删除线、转义与行内公式，文本一律用 `textContent`/`createTextNode` 防 XSS）。点击单元格 dispatch 空光标到该 `TableCell.from` 位置并展开源码编辑。`widget.eq` 比较完整表格源码和锚点偏移，防止源码变化后复用旧 DOM。容器内表格或展开态退回等宽源码行样式。
+- **图片**：`Image` 节点提取 `URL` 子节点，经 `resolveImageSrc` 解析：`http(s)` 原样使用；相对路径基于客户端 `state.workspace.path` 解析为绝对路径（拒绝 `..` 逃逸工作区、控制字符、`file:` 等非 http 协议与协议相对 `//`），拼到 `new URL('api/file?path=' + encodeURIComponent(absPath), document.baseURI)`（与宿主 `fileMediaUrl` 一致，同源自动带鉴权）。解析成功且非展开态时替换为缩略图 widget（最大高 280px，加载失败显示带 alt 的虚线占位块），点击缩略图展开图片源码。
+- **数学公式**：`mathMarkdownExtension` 向 Lezer 注册 `InlineMath`、`DisplayMath`、`MathMark` 三类节点。`InlineMath` 排在 `InlineCode` 之后（天然跳过行内代码与 `\$` 转义），要求首尾非空白且闭合 `$` 后不接数字（排除金额），内部不含换行；`DisplayMath` 在 `FencedCode` 前匹配单行 `$$...$$` 或定界符独占行的多行块，匹配失败零副作用回退段落。非展开态用 `katex.renderToString(tex, { displayMode, throwOnError: false, strict: 'ignore' })` 渲染为 KaTeX HTML widget，点击进入 TeX 源码编辑；坏公式显示 KaTeX 错误样式而不抛异常。
+- **其他限制**：原始 HTML 以纯文本显示不执行脚本；Mermaid 围栏按普通代码块显示为代码卡片，不渲染图表；数学公式不支持块引用内多行 `$$` 的 `> ` 前缀剥离（安全回退为普通段落）。
 
-旧的 `parseBlocks`、`parseInline` 与 `plainFromBlocks` 仍用于草稿列表的纯文本摘要、搜索和测试，不再负责阅读视图的渲染；`renderBlocks` 仅保留在内部测试接口中。
+`parseBlocks`、`parseInline` 与 `plainFromBlocks` 仅用于草稿列表的纯文本摘要与全文搜索（`draftPlainText`），不再负责阅读视图渲染；旧的 `renderBlocks`/`renderInline` 渲染路径与对应死 CSS 已删除。
 
 ### 输入框里的草稿引用
 
@@ -198,7 +202,7 @@ Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMi
 
 - **触发**：草稿正文与聊天消息里标注 `visualize` 的围栏。围栏内容去掉首尾空白后必须是单行、由若干路径段组成的相对路径（每段匹配 `[A-Za-z0-9][A-Za-z0-9._-]*`，最多 120 个字符），最后一段以 `.html` 结尾；不能是绝对路径，不能有 `.` 或 `..` 路径段；总长最多 240 个字符，最多 8 段。不满足时按普通代码块显示。
 - **文件位置**：草稿里的写在 `<工作区>/.dsh/discussion/visuals/drafts/<草稿 id>/<路径>.html`，围栏写相对该草稿目录的路径；聊天消息里的写在 `<工作区>/.dsh/discussion/visuals/shared/<路径>.html`，围栏写相对 `shared` 的路径。单个文件不超过 1 MB。文件由模型用普通写文件工具创建，插件只读取。
-- **讨论区**：正文里的合法 `visualize` 围栏渲染成可视化卡片：标题栏显示相对路径，下方是 iframe。它不计入批注定位的纯文本，也不参与文字批注；前后文字的批注锚点不受影响。
+- **讨论区**：正文里的合法 `visualize` 围栏渲染成可视化卡片：标题栏显示相对路径，下方是 iframe。它不计入草稿列表摘要的纯文本；iframe 内部文字是沙箱文档内容，不参与正文文字批注。若用户在展开的围栏源码上添加批注（或批注区间与该块源码相交），与代码块一样保持源码展开以显示 `.dsp-mark` 高亮与角标；光标与批注均离开块后收回卡片。
 - **高度**：注入 iframe 的引导脚本用 `ResizeObserver`、加载与窗口尺寸变化事件测量正文内容高度，并以 `dsh-visual-height` 消息经 `postMessage` 上报给父窗口；卡片只接受自己这个 iframe（`event.source` 等于它的 `contentWindow`）发来的数值。上报高度取整后受下限 60、上限 20000 像素约束。iframe 的高度设为内容高度，`max-height` 在未展开时为 360 像素、展开后为 `min(78vh, 1000px)`：内容不超过 361 像素时卡片贴合内容，标题栏不显示“展开”；超过 361 像素才出现“展开/收起”（对 360 像素上限留 1 像素容差），展开后显示内容直到上限，仍超出则在 iframe 内滚动。因此展开不会只拉出一段空白。
 - **聊天消息**：客户端向 `conversation.chat.markdown.fence` 槽注册键为 `visualize` 的层。消息仍在流式生成时返回默认代码块；定稿后，内容合法且拿得到会话 id 时换成同一个卡片，否则仍显示代码块。
 - **沙箱**：iframe 使用 `sandbox="allow-scripts"`，不带 `allow-same-origin`，脚本拿不到宿主页面与本地存储。卡片先向本机接口取文件文本，再包成完整文档写入 `srcdoc`：文档头注入内容安全策略 `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`，并注入主题变量与引导脚本：引导脚本只接受父窗口的主题消息，并向父窗口上报内容高度。片段里的脚本可以运行；网络请求、外部资源、表单提交与嵌套页面会被拦下。片段应只含正文内容，不带 `html`、`head`、`body` 外壳。
@@ -329,7 +333,7 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 
 ## 宿主依赖与降级
 
-- [package.json](../package.json) 声明包名 `dsh-discussion-and-plan`、版本 `1.1.1-beta`、MIT 许可证与图标，`repository` 指向本仓库。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，并注入 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。`scripts.build` 构建 `client.js`，`scripts.test` 先构建再跑测试；CodeMirror 与 esbuild 声明在 `devDependencies`（构建产物已内联 CodeMirror，用户安装包无需安装这些开发依赖）。
+- [package.json](../package.json) 声明包名 `dsh-discussion-and-plan`、MIT 许可证与图标，`repository` 指向本仓库。`dsh.bundle.patch` 指向 [cordis.patch.yml](../cordis.patch.yml)，以 id `discussion-plan` 插入本插件。`dsh.client` 声明 Web 客户端立即加载，`external` 包含 `@deepseek-ai/dsh-client-ui-primitives/client`，并注入 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-session-panel`。`exports` 声明 `./assets/*` 指向 `./lib/assets/*`，`files` 包含 `lib/assets`、`client.js`、双语文档与更新日志。`engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。`scripts.build` 构建 `client.js`，`scripts.test` 先构建再跑测试；CodeMirror、KaTeX 与 esbuild 声明在 `devDependencies`（构建产物已内联这些运行库，用户安装包无需安装这些开发依赖；`package.json` 的运行时 `dependencies` 仍只有 Host 侧使用的 `js-yaml`）。
 - Host 入口 [index.js](../index.js) 依赖 `tools` 服务。`webServer` 可用时挂载 HTTP 路由，`skills` 可用时注册技能，缺少对应服务时只是不挂载那一部分。Host 侧通过 `ctx.get('settings').describe()` 读取 `locale` 命名空间的 `preference` 字段并监听 `settings/document-updated`；工具说明在语言实际变化后卸载旧定义并重新注册全部 `discussion_*` 工具，新定义从下一个模型步骤生效。技能提供者在同一事件后调用 `invalidate()` 使目录缓存失效。
 - 客户端依赖 `slots` 与 `locale`。右侧标签类型、内容槽与标题槽通过 `ctx.inject(['sidebarRightTabs', 'sidebarRight'])` 等宿主服务就绪后注册；宿主不提供右侧边栏时跳过，服务重建时自动重新注册。自动打开依赖 `sidebarRight.openTab` 与 `sidebarRight.mounted`；服务不可用时打开失败，事件留在数据中等待重试。插件不依赖 better-sidebar 或上下文统计插件。
 - 客户端在 `inputTriggers` 可用时注册 `/` 候选来源；在 `conversation.chat.markdown.fence` 槽声明后注册 `visualize` 围栏层；在 `conversation.input.overlay` 与 `shell.overlay` 槽注册拖拽探针与投放层。这些服务或槽不存在时只跳过对应功能。输入框的读写依赖宿主的 `sessions` 与 `conversation.input` 服务。可视化 iframe 依赖宿主页面允许 `sandbox="allow-scripts"` 的 `srcdoc`；当前 DSH 0.3.0-rc.5 的 Web 页面没有阻止它的内容安全策略。
@@ -352,7 +356,7 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 | [skills/discuss-and-plan/](../skills/discuss-and-plan/SKILL.md) | 技能正文、frontmatter 与 8 份参考指南 |
 | [client.js](../client.js) | Web 客户端构建产物（由 `npm run build` 生成）：含内联的 CodeMirror 6 与本插件全部界面代码，请勿手改 |
 | [src/client/](../src/client/index.js) | 客户端源码：`index.js` 入口、`app.js` 界面/批注/轮询枢纽、`editor.js` Live Preview 装饰与自动保存组件 |
-| [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 构建脚本：内联 CodeMirror、`react`/`react-dom` external，包装为 `__ModuleLoader__.load` 单文件格式 |
+| [scripts/build-client.mjs](../scripts/build-client.mjs) | esbuild 构建脚本：内联 CodeMirror 与 KaTeX（`.css` 以文本加载），`react`/`react-dom`/`react-dom/client`/`@deepseek-ai/dsh-client-ui-primitives/client` 走 external，包装为 `__ModuleLoader__.load` 单文件格式 |
 | [locale/](../locale/zh.json) | 插件管理条目的中文与英文文案 |
 | [docs/](DETAIL.zh.md) | 详细文档的中英文版本与 README 使用的界面截图 |
 | [screenshots.json](../screenshots.json) | 插件市场详情页展示的截图清单 |
@@ -370,7 +374,7 @@ Host 在 `webServer` 服务可用时，以路径前缀 `/discussion` 注册路�
 - 界面通过约 900 毫秒的轮询刷新，不是推送；页面隐藏时不轮询。
 - 写操作的串行队列只在单个 Host 进程内有效。多个进程同时写同一工作区的数据文件时没有跨进程锁，后写者可能覆盖先写者的修改。
 - 数据文件损坏或版本不受支持时拒绝继续读写，需要人工修复或移走文件后重建。
-- 讨论区正文的 Live Preview 只对语法树中的部分节点做排版装饰，不完整渲染 GFM；普通 Markdown 链接不会打开，原始 HTML、Markdown 图片和表格按源码文字显示，Mermaid 不渲染成图。`visualize` 卡片是独立的沙箱 iframe，规则见上文“可视化 HTML”。
+- Live Preview 对顶层独立代码块、表格和块级公式做整块 widget 替换；块引用或列表内嵌套的表格与代码块退回源码行样式。`http(s)` 链接需按 `Ctrl/Cmd` 单击才在浏览器打开，非 `http(s)` 链接不提供点击跳转；原始 HTML 只按纯文本显示，Mermaid 不渲染成图。图片本地路径必须是工作区内的安全相对路径（经宿主 `/api/file` 读取，受宿主图片大小上限约束）。`visualize` 卡片是独立的沙箱 iframe，规则见上文“可视化 HTML”。
 
 ## 测试
 
@@ -384,10 +388,11 @@ npm test
 
 - [test/host.test.mjs](../test/host.test.mjs)：草稿与批注规则、文档级批注、批注编辑/解决/撤销、旧数据归一、自动打开事件、草稿解析、文件持久化、串行写入、工作区隔离与工具面；行级 diff、版本跟踪、手动保存幂等与 409 冲突、模型未读拒绝写入与重读后放行、`discussion_read` 合并批注与 `full: true`、不同会话已读状态隔离。
 - [test/http.test.mjs](../test/http.test.mjs)：HTTP 路由、`POST /discussion/draft/update` 正常保存与 409 冲突、批注编辑/解决/撤销、文档级批注、同源校验与错误返回；可视化文件的相对路径校验与越界/大小/缺失处理。
-- [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id 与打包契约、Markdown 解析、批注定位、`plainFromBlocks` 与批注切片、浮层定位、相对时间（中英文）、草稿搜索筛选、角标合并、右侧标签注册与语言切换；`/plan:` 候选与回车识别、引用数据、拖拽数据、可视化路径与沙箱文档、字典键集合；`minimalChanges`、`mergeCommentRanges`、`stripMarkdownForAnchor` 与 `locateInDraft` 的源码优先和纯文本回退定位。
+- [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id 与打包契约、Markdown 解析、批注定位、`plainFromBlocks` 纯文本投影、浮层定位、相对时间（中英文）、草稿搜索筛选、角标合并、右侧标签注册与语言切换；`/plan:` 候选与回车识别、引用数据、拖拽数据、可视化路径与沙箱文档、字典键集合；`minimalChanges`、`mergeCommentRanges`、`stripMarkdownForAnchor` 与 `locateInDraft` 的源码优先和纯文本回退定位。
+- [test/markdown-utils.test.mjs](../test/markdown-utils.test.mjs)：纯 Node 单测，覆盖数学语法扩展对金额、代码内 `$`、转义 `\$` 的排除与行内/块级公式精确节点偏移、与 GFM 表格/Setext 标题/代码块共存、`codeLanguageForInfo` 语言白名单、`parseTableAligns` 对齐解析、`resolveImageSrc` 的工作区相对路径解析与越界/危险协议拦截。
 - [test/skills.test.mjs](../test/skills.test.mjs)：技能注册、参考文档完整性、包声明、图标与本地化详情路径。
 - [test/i18n.test.mjs](../test/i18n.test.mjs)：语言偏好解析与回退、工具说明中英文对照与语言变化的重新注册、技能列表描述的语言选择与目录失效，以及未设置偏好时的英文回退。
-- [test/live-preview.test.mjs](../test/live-preview.test.mjs)：真实浏览器端到端测试。用 `playwright-core` 驱动本机 Edge/Chrome 启动独立无头浏览器，在临时工作区上同时运行生产构建的 `client.js`、生产 HTTP 路由（`registerHttp`）与 `DiscussionService` 以及模型工具，验证：Live Preview 标记隐藏与光标局部展开、GFM 任务勾选框与 `visualize` 卡片挂载、键盘输入与 IME 文本上屏防抖自动保存写盘、模型一次 `discussion_read` 拿到 diff 与全文及二次读取省略未变全文、鼠标拖选添加批注与高亮角标、模型远端更新平滑同步、防抖窗口撞车触发 409 冲突横幅保留本地输入并由用户覆盖保存。找不到本机浏览器或受限沙箱禁止子进程管道通信（`spawn EPERM`）时自动 `t.skip` 跳过，不会误判失败。
+- [test/live-preview.test.mjs](../test/live-preview.test.mjs)：真实浏览器端到端测试。用 `playwright-core` 驱动本机 Edge/Chrome 启动独立无头浏览器，在临时工作区上同时运行生产构建的 `client.js`、生产 HTTP 路由（`registerHttp`）与 `DiscussionService` 以及模型工具。除 Live Preview 标记展开收起、自动保存、模型增量读取、批注高亮与 409 冲突外，还验证：行内代码底色边框与隐藏反斜杠、拖选行内代码和代码源码时 `::selection` 背景非透明且原生选区非空、代码卡片隐藏围栏并点击展开源码、列表圆点与任务框无残留 `-`、`<hr>` 分隔线、普通单击与 `Ctrl+单击` 链接手势、Setext 标题样式、表格对齐与点击单元格展开、本地图片经 `/api/file` 真实解码加载、KaTeX 公式与字体文件真实加载、含批注的代码块在光标离开后保持展开显示高亮。测试夹具为宿主 `<CodeBlock>` 提供轻量桩组件并伺服插件自有字体路由；真实 shiki 配色已在宿主 `ui-primitives` 真实包预演中确认。找不到本机浏览器或受限沙箱禁止子进程管道通信（`spawn EPERM`）时自动 `t.skip` 跳过，不会误判失败。
 
 界面交互在开发时另外用真实 React 组件、jsdom 和真实数据服务做过一轮挂载验证（选中文字→浮条→编辑器→保存、悬停浮卡、编辑、解决与撤销、文档级批注、批注总览、草稿列表页、模型自动打开与会话面板手动切换的未保存输入守卫、引用失效转文档级批注、重复文字无法唯一定位时拒绝保存并转文档级批注、已有批注草稿首次挂载与切换后立即显示角标、编辑已有批注时角标不可操作且输入不丢）。该验证不计入仓库内的自动化测试。真实 DSH 窗口里的视觉、排版、滚动与指针行为仍需要在安装后的宿主中手动确认。
 - 版本 0.3.0 新增的输入框候选、拖拽与可视化尚未在真实 DSH 窗口内手动验收：需确认 `/plan:` 菜单中的草稿分组与键盘选择、拖拽投放层与光标处插入、`visualize` 卡片在讨论区和聊天消息里的渲染、主题跟随与沙箱隔离。
