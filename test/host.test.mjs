@@ -263,12 +263,20 @@ test('同一工作区串行写入不丢更新；超大文件拒绝保存', async
 })
 
 function fakeContext(workspaces) {
+  const directories = new Map()
+  const records = workspaces.map(workspace => {
+    const record = { ...workspace, defaultEnvironmentId: workspace.defaultEnvironmentId ?? `env-${workspace.id}` }
+    directories.set(record.defaultEnvironmentId, workspace.path)
+    delete record.path
+    return record
+  })
   return {
     get(name) {
       if (name === 'workspaceRegistry') {
         return {
-          list: () => workspaces,
-          resolveByPath: async path => workspaces.find(ws => ws.path === path),
+          list: () => records,
+          environments: { mainDirectory: id => directories.get(id) },
+          resolveByPath: async path => records.find(ws => directories.get(ws.defaultEnvironmentId) === path),
         }
       }
       if (name === 'workingDirectory') return { ensure: async agent => agent.session.header.cwd }
@@ -340,6 +348,75 @@ test('服务：同工作区不同会话共享草稿，不同工作区隔离；�
 test('无法解析工作区时明确报错', async () => {
   const service = new DiscussionService({ get: () => undefined })
   await assert.rejects(() => service.state({ sessionId: 'nobody' }), error => error.code === 'WORKSPACE_UNRESOLVED')
+})
+
+test('0.4 工作区环境：旧 store.json 由默认环境主目录读取且保持原样', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsp-workspace-v3-'))
+  try {
+    const ws = join(root, 'ws')
+    const store = join(ws, STORE_RELATIVE)
+    await mkdir(join(ws, '.dsh', 'discussion'), { recursive: true })
+    const legacy = {
+      version: 1,
+      seq: 7,
+      drafts: [{
+        id: 'd-old',
+        title: '旧草稿',
+        content: '旧正文',
+        updatedAt: 1,
+        contentRev: 2,
+        agentSeen: {},
+        comments: [{ id: 'c-old', anchor: 'document', quote: '', before: '', after: '', body: '旧批注', createdAt: 1, resolvedAt: null, note: null }],
+      }],
+      sessionDrafts: { [S1]: ['d-old'] },
+      autoOpen: { [S1]: { seq: 7, draftId: 'd-old' } },
+    }
+    const before = JSON.stringify(legacy, null, 2)
+    await writeFile(store, before, 'utf8')
+    const service = new DiscussionService(fakeContext([{ id: 'w', path: ws, title: '旧工作区', sessionIds: [S1] }]))
+
+    const bySession = await service.state({ sessionId: S1 })
+    assert.equal(bySession.workspace.path, ws)
+    assert.equal(bySession.workspace.title, '旧工作区')
+    assert.equal(bySession.drafts[0].id, 'd-old')
+    assert.equal(bySession.drafts[0].comments[0].body, '旧批注')
+    assert.deepEqual(bySession.sessionDraftIds, ['d-old'])
+    assert.equal(bySession.autoOpen.draftId, 'd-old')
+
+    const byDirectory = await service.state({ sessionId: 'unowned-session', cwd: ws })
+    assert.equal(byDirectory.workspace.path, ws)
+    assert.equal(byDirectory.drafts[0].id, 'd-old')
+    assert.equal(await readFile(store, 'utf8'), before)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('0.4 工作区环境缺失时回退到会话目录', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsp-workspace-fallback-'))
+  try {
+    const ws = join(root, 'ws')
+    await mkdir(ws, { recursive: true })
+    await mutateState(ws, state => createDraft(state, { title: '会话目录草稿', sessionId: S1 }))
+    const service = new DiscussionService({
+      get(name) {
+        if (name === 'workspaceRegistry') {
+          return {
+            list: () => [{ id: 'w', title: '缺目录工作区', sessionIds: [S1], defaultEnvironmentId: 'env-missing' }],
+            environments: { mainDirectory: () => undefined },
+            resolveByPath: async () => undefined,
+          }
+        }
+        if (name === 'sessions') return { get: id => (id === S1 ? { header: { cwd: ws } } : undefined) }
+        return undefined
+      },
+    })
+    const state = await service.state({ sessionId: S1 })
+    assert.equal(state.workspace.title, ws.split(/[\\/]/).pop())
+    assert.equal(state.drafts[0].title, '会话目录草稿')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('DiscussionError 携带 code', () => {

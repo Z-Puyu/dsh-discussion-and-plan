@@ -2,6 +2,13 @@
 
 本文件记录“讨论区”插件的版本变更，新版本写在最前。英文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 2026-12-27 · v1.3.0 适配 DSH 0.4 工作区环境
+
+- **工作区适配**：宿主 0.4 把 `workspace` 存储域升到版本 3，工作区记录不再带 `path`，目录由默认环境提供。`src/workspace.js` 改为通过 `ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 取主目录，按会话归属和 `resolveByPath` 两条路径都能定位原工作区的 `.dsh/discussion/store.json`；取不到主目录时继续回退到会话目录，不把空路径传给存储层。
+- **旧数据保持不变**：讨论区存储格式仍为 `version: 1`，不迁移、不搬迁、不改写现有 `store.json`。0.4 宿主把 `workspace.json` 从 v2 升到 v3 时只是把原目录放进默认环境，新代码读到的主目录与原目录一致。
+- **宿主版本与文档**：`engines.dsh` 升至 `^0.4.0-rc.1`，包版本升至 `1.3.0`，同步中英文 README、DETAIL、CHANGELOG 与锁文件。
+- **测试**：Host、HTTP 与 Live Preview 测试的工作区注册表替身改成 0.4 形态（记录不含 `path`，通过 `environments.mainDirectory` 取目录）；新增回归测试验证 v3 工作区能原样读取旧 `store.json`，以及主目录缺失时回退到会话目录。
+
 ## 2026-12-26 · v1.2.0 首个正式版，改进代码与文本渲染并补齐表格、图片与公式预览
 
 - **代码块与行内代码渲染**：行内代码改用宿主的 `--dsw-alias-markdown-inline-code` 浅灰底色加细边框，修复浅色主题下底色与正文同为纯白而看不见的问题。普通围栏代码块在非光标态隐藏围栏行并整块显示为宿主 `<CodeBlock>` 卡片（shiki 语法高亮支持 C# 等语言，带语言标签与复制按钮，通过 `dsh.client.external` 复用宿主模块表）；点击代码区展开源码行编辑，对 JavaScript、TypeScript、CSS、HTML 等内联语言提供展开态着色，光标移出且无批注重叠时收回卡片。

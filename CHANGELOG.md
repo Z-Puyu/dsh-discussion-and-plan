@@ -2,6 +2,13 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
+## 2026-12-27 · v1.3.0 adapt to the DSH 0.4 workspace environment
+
+- **Workspace adaptation.** DSH 0.4 moves the `workspace` storage domain to version 3: a workspace record no longer carries `path`, and its directory comes from its default environment. `src/workspace.js` now reads `ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`; both the session-membership path and the `resolveByPath` path locate the original `.dsh/discussion/store.json`. When no main directory is available it still falls back to the session directory instead of passing an empty path to storage.
+- **Existing data unchanged.** The discussion store format stays at `version: 1`; existing `store.json` files are not migrated, moved, or rewritten. The host's v2 → v3 rewrite of `workspace.json` only places each former directory into the default environment, so the main directory read by the new code is the original directory.
+- **Host version and docs.** `engines.dsh` rises to `^0.4.0-rc.1`, the package version rises to `1.3.0`, and the Chinese and English README, DETAIL, CHANGELOG, and lockfile are synchronised.
+- **Tests.** The workspace registry stand-ins in the Host, HTTP, and Live Preview tests now follow the 0.4 shape (records omit `path`; directories come from `environments.mainDirectory`). New regression tests verify that a v3 workspace reads an existing `store.json` unchanged and that a missing main directory falls back to the session directory.
+
 ## 2026-12-26 · v1.2.0 first stable release improving code and text rendering with table, image, and formula previews
 
 - **Code block and inline code rendering.** Inline code now uses the host's `--dsw-alias-markdown-inline-code` background with a fine border instead of `--dsw-alias-bg-layer-2` (pure white in the light theme, identical to the body background). Unexpanded fenced code blocks hide their fence lines and render as a block widget hosting the host `<CodeBlock>` card (shiki highlighting for C# and many other languages, language label, and copy button, reused via `dsh.client.external` from the host module table). Clicking the code area expands source lines to edit, with Lezer colouring for inlined JavaScript, TypeScript, CSS, and HTML; the block collapses back when the caret leaves and no annotation overlaps it.

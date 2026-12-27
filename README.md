@@ -29,7 +29,7 @@ Interface labels in this guide are quoted as they appear in the English interfac
 
 ## Installation
 
-The plugin targets DSH `>=0.3.0-rc.1 <0.4.0` (the DSH 0.3 series) and needs the Web client or a desktop build that includes it. The published package ships a prebuilt client and needs no build step after installation. Run `npm run build` only when you change client source files under `src/client/` (build dependencies are installed as devDependencies and are not needed by plugin users).
+The plugin targets DSH `^0.4.0-rc.1` (the DSH 0.4 series) and needs the Web client or a desktop build that includes it. The published package ships a prebuilt client and needs no build step after installation. Run `npm run build` only when you change client source files under `src/client/` (build dependencies are installed as devDependencies and are not needed by plugin users).
 
 - **Install from npm:** in the add-plugin dialog of the DSH plugin manager, enter the package name `dsh-discussion-and-plan` and install it. You can also use the command line:
 

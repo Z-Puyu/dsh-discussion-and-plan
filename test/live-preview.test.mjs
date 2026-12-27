@@ -64,10 +64,21 @@ function makeTestPng() {
 }
 
 function fakeHostContext(workspaces) {
+  const directories = new Map()
+  const records = workspaces.map(workspace => {
+    const record = { ...workspace, defaultEnvironmentId: workspace.defaultEnvironmentId ?? `env-${workspace.id}` }
+    directories.set(record.defaultEnvironmentId, workspace.path)
+    delete record.path
+    return record
+  })
   return {
     get(name) {
       if (name === 'workspaceRegistry') {
-        return { list: () => workspaces, resolveByPath: async path => workspaces.find(ws => ws.path === path) }
+        return {
+          list: () => records,
+          environments: { mainDirectory: id => directories.get(id) },
+          resolveByPath: async path => records.find(ws => directories.get(ws.defaultEnvironmentId) === path),
+        }
       }
       return undefined
     },

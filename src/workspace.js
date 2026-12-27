@@ -51,6 +51,23 @@ async function canonical(path) {
   }
 }
 
+function mainDirectory(registry, workspace) {
+  const environmentId = workspace?.defaultEnvironmentId
+  if (typeof environmentId !== 'string' || environmentId === '') return undefined
+  try {
+    const directory = registry?.environments?.mainDirectory?.(environmentId)
+    return typeof directory === 'string' && directory !== '' ? directory : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function workspaceResult(registry, match) {
+  const path = mainDirectory(registry, match)
+  if (path === undefined) return undefined
+  return { id: match.id ?? null, path, title: match.title || basename(path) || path }
+}
+
 /**
  * @param {any} ctx 插件上下文（或带 get 的测试替身）
  * @param {{ sessionId?: string, agent?: any, signal?: AbortSignal, cwd?: string }} [input]
@@ -65,10 +82,11 @@ export async function resolveWorkspace(ctx, input = {}) {
 
   if (registry && typeof registry.list === 'function' && sessionId) {
     try {
-      const workspaces = registry.list()
+      const workspaces = await registry.list()
       if (Array.isArray(workspaces)) {
         const match = workspaces.find(ws => Array.isArray(ws.sessionIds) && ws.sessionIds.includes(sessionId))
-        if (match) return { id: match.id ?? null, path: match.path, title: match.title || basename(match.path) || match.path }
+        const result = match ? workspaceResult(registry, match) : undefined
+        if (result) return result
       }
     } catch {
       /* 注册表暂不可用时退到目录 */
@@ -95,7 +113,8 @@ export async function resolveWorkspace(ctx, input = {}) {
   if (registry && typeof registry.resolveByPath === 'function') {
     try {
       const match = await registry.resolveByPath(cwd)
-      if (match) return { id: match.id ?? null, path: match.path, title: match.title || basename(match.path) || match.path }
+      const result = match ? workspaceResult(registry, match) : undefined
+      if (result) return result
     } catch {
       /* 未登记的工作目录直接使用自身 */
     }
