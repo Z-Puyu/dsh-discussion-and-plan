@@ -226,6 +226,7 @@ test('Live Preview 浏览器端到端：渲染装饰、自动保存、批注、�
       '',
       '- 无序列表甲',
       '- 无序列表乙',
+      '  - 无序列表乙的子项',
       '',
       '[示例链接](https://example.com/doc) 与 [内部锚点](#section)',
       '',
@@ -415,8 +416,13 @@ test('Live Preview 浏览器端到端：渲染装饰、自动保存、批注、�
     await tools[1].execute({ ref: draft.id }, execFor)
     const modelUpdate1 = await tools[2].execute({ ref: draft.id, content: beforeModelWrite.content + '\n\n模型新增的计划段落\n' }, execFor)
     assert.match(modelUpdate1, /已更新讨论草稿/)
-    await page.waitForTimeout(1600)
-    assert.ok((await page.locator('.cm-content').innerText()).includes('模型新增的计划段落'), '模型更新已同步进编辑器')
+    // 新段落追加在文档末尾：滚到窗口底部让 CodeMirror 渲染视口外的末尾行，再确认同步进编辑器。
+    const syncedOk = await page.waitForFunction(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight)
+      return document.querySelector('.cm-content')?.innerText.includes('模型新增的计划段落')
+    }, null, { timeout: 6000 }).then(() => true, () => false)
+    assert.ok(syncedOk, '模型更新已同步进编辑器')
+    await page.evaluate(() => window.scrollTo(0, 0))
 
     await page.locator('.cm-line', { hasText: '第一段普通开场文字' }).click()
     await page.keyboard.press('End')
@@ -506,6 +512,23 @@ test('Live Preview 浏览器端到端：渲染装饰、自动保存、批注、�
     const taskLine = await page.locator('.cm-line', { hasText: '第一项任务' }).innerText()
     assert.ok(!taskLine.includes('-'), `任务列表不残留 -，实际：${JSON.stringify(taskLine)}`)
     assert.ok((await page.locator('.dsp-cm-hr').count()) >= 1, '分隔线渲染为 hr 横线')
+
+    // 6d-2. 排版参数：正文字号跟随宿主变量（测试页默认 14px + 1px = 15px），标题上下留白，列表分层缩进与悬挂对齐。
+    const bodyFontSize = await page.locator('.cm-editor').evaluate(el => getComputedStyle(el).fontSize)
+    assert.equal(bodyFontSize, '15px', `草稿正文字号应随宿主默认字号缩放至 15px，实际：${bodyFontSize}`)
+    const h2PaddingTop = await page.locator('.cm-line.dsp-cm-h2', { hasText: '二级标题示例' }).evaluate(el => getComputedStyle(el).paddingTop)
+    assert.equal(h2PaddingTop, '20px', `H2 标题上方应有 20px 呼吸间距，实际：${h2PaddingTop}`)
+    const l1Box = await page.locator('.cm-line.dsp-cm-list-l1', { hasText: '无序列表乙' }).evaluate(el => ({
+      paddingLeft: parseFloat(getComputedStyle(el).paddingLeft),
+      text: el.textContent,
+    }))
+    assert.ok(l1Box && l1Box.paddingLeft === 22, `一级列表行左缩进应为 22px，实际：${JSON.stringify(l1Box)}`)
+    const l2Box = await page.locator('.cm-line.dsp-cm-list-l2', { hasText: '无序列表乙的子项' }).evaluate(el => ({
+      paddingLeft: parseFloat(getComputedStyle(el).paddingLeft),
+      text: el.textContent,
+    }))
+    assert.ok(l2Box && l2Box.paddingLeft > l1Box.paddingLeft, `二级列表缩进应大于一级，实际：${JSON.stringify({ l1Box, l2Box })}`)
+    assert.ok(!l2Box.text.includes('-') && !l2Box.text.startsWith(' '), `子项列表非光标态收起 - 与前导源码空格，实际：${JSON.stringify(l2Box.text)}`)
 
     // 6e. 链接：普通单击不弹浏览器，Ctrl+单击调用 window.open，非 http 链接无可点属性。
     const linkSpan = page.locator('[data-dsp-href="https://example.com/doc"]')

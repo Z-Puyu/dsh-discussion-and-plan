@@ -729,13 +729,24 @@ function buildLiveDecorations(state, ctxObj) {
         const item = node.node.parent
         const list = item?.parent
         const isTask = Boolean(item && item.getChild('Task'))
+        let depth = 0
+        let inQuote = false
+        for (let p = list; p; p = p.parent) {
+          if (p.name === 'BulletList' || p.name === 'OrderedList') depth++
+          else if (p.name === 'Blockquote') inQuote = true
+        }
+        const level = Math.min(3, Math.max(1, depth || 1))
+        pushLine({ from: line.from, cls: `dsp-cm-list-line dsp-cm-list-l${level}` })
+        // 非引用块里行首到标记间只有源码空格：把空格并进标记替换区间，交给 CSS 按层级控制缩进
+        const canFoldLead = !inQuote && /^ *$/.test(state.sliceDoc(line.from, node.from))
         if (isTask) {
           if (!touches(line.from, line.to)) {
             pushLine({ from: line.from, cls: 'dsp-cm-task-line' })
-            pushReplace(node.from, node.to + (nextSpace(node.to) || (state.sliceDoc(node.to, node.to + 1) === '\t' ? 1 : 0)), {})
+            const markStart = canFoldLead ? line.from : node.from
+            pushReplace(markStart, node.to + (nextSpace(node.to) || (state.sliceDoc(node.to, node.to + 1) === '\t' ? 1 : 0)), {})
           }
         } else if (list?.name === 'BulletList') {
-          if (!touches(line.from, line.to)) pushReplace(node.from, node.to, { widget: new BulletWidget() })
+          if (!touches(line.from, line.to)) pushReplace(canFoldLead ? line.from : node.from, node.to, { widget: new BulletWidget() })
         } else {
           pushMark(node.from, node.to, 'dsp-cm-list-number')
         }
@@ -887,13 +898,13 @@ function editorTheme() {
     '&': {
       backgroundColor: 'transparent',
       color: 'var(--dsw-alias-label-primary)',
-      fontSize: '13.5px',
+      fontSize: 'calc(var(--dsh-content-font-size, 14px) + 1px)',
       height: 'auto',
     },
     '.cm-scroller': {
       overflow: 'visible',
       fontFamily: 'inherit',
-      lineHeight: '1.75',
+      lineHeight: '1.7',
     },
     '.cm-content': {
       padding: '0',
@@ -902,7 +913,7 @@ function editorTheme() {
       fontFamily: 'inherit',
     },
     '.cm-line': {
-      padding: '0 2px',
+      padding: '1px 2px',
     },
     '.cm-cursor, .cm-dropCursor': {
       borderLeftColor: 'var(--dsw-alias-brand-primary)',
