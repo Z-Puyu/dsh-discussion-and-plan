@@ -2,6 +2,7 @@
  * 讨论区业务入口：工具与浏览器路由共用，不各自实现规则。
  */
 import { DiscussionError, ackAutoOpen, addComment, clientState, createDraft, editComment, markAgentSeen, mutateState, readState, reopenComment, resolveComment, resolveComments, resolveDraft, touchDraft, updateDraft } from './store.js'
+import { renderDraftContext } from './context.js'
 import { unifiedDiff } from './diff.js'
 import { resolveWorkspace } from './workspace.js'
 import { readVisualFile, visualBaseDir } from './visual.js'
@@ -64,6 +65,35 @@ export class DiscussionService {
         fullRequested: full === true,
         diff,
       }
+    })
+  }
+
+  /** 渲染注入给模型的草稿上下文：本会话最近活跃的那份草稿；没有可用草稿时为空串。只读。 */
+  async contextText(input, language = 'zh') {
+    const { workspace, sessionId } = await this.locate(input)
+    const state = await readState(workspace.path)
+    let draft
+    try {
+      draft = resolveDraft(state, undefined, sessionId)
+    } catch {
+      return ''
+    }
+    return renderDraftContext(draft, language)
+  }
+
+  /**
+   * 注入的快照写进会话历史后，才把这个版本记为本会话已读。
+   * 版本已过期（用户又改了正文）或已记过时不改动，返回是否推进。
+   */
+  async acknowledge(input, { draftId, rev } = {}) {
+    const { workspace, sessionId } = await this.locate(input)
+    return mutateState(workspace.path, state => {
+      const draft = state.drafts.find(d => d.id === draftId)
+      if (!draft || draft.contentRev !== rev || draft.agentSeen[sessionId] === rev) return false
+      markAgentSeen(draft, sessionId)
+      touchDraft(state, { sessionId, draftId: draft.id })
+      this.rememberSnapshot(snapshotKey(workspace.path, draft.id, sessionId), draft.contentRev, draft.content)
+      return true
     })
   }
 

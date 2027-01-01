@@ -45,16 +45,16 @@ const TOOL_TEXT = {
       content: '初始 Markdown 正文；刚开始可以只写目标与范围，之后再补充。',
     },
     read: {
-      description: '每轮讨论开始调用一次，同时读取草稿正文与当前未解决批注。正文自你上次读取或写入后未变化时不重复返回正文；若用户手动修改过正文，会返回变更 diff 和最新完整正文。若你上下文中缺少当前全文（如经上下文压缩），传 full: true 强制取回完整正文。',
+      description: '读取草稿正文与当前未解决批注。系统已经把当前会话最近活跃草稿的最新正文和未解决批注直接注入上下文，通常不需要主动调用本工具；只在需要看别的草稿、取回完整正文（如上下文压缩后）或用户明确要求时调用。调用时同时读取草稿正文与当前未解决批注：正文自你上次读取或写入后未变化时不重复返回正文；若用户手动修改过正文，会返回变更 diff 和最新完整正文。',
       full: '可选。设为 true 时无论正文是否变化都返回当前完整正文（用于上下文缺少全文时对齐底稿）。',
     },
     update: {
-      description: '更新讨论草稿的标题或正文，并自动刷新/打开本次会话右侧的讨论区。content 会整体替换正文；必须先调用 discussion_read，在其返回的最新完整正文基础上修改并保留用户的手动编辑。若自你上次读取后用户手动改过正文，本次更新会被拒绝，需先重读再写。',
+      description: '更新讨论草稿的标题或正文，并自动刷新/打开本次会话右侧的讨论区。content 会整体替换正文；请以上下文里注入的最新完整正文（或 discussion_read 的返回）为底稿修改并保留用户的手动编辑。若自你上次已读版本后用户手动改过正文，本次更新会被拒绝，需先取回最新全文再写。',
       title: '新的草稿标题；省略表示标题不变。',
       content: '更新后的完整 Markdown 正文；省略表示正文不变。',
     },
     listComments: {
-      description: '列出一份讨论草稿中尚未解决的批注（id、选中的原文、批注内容）。每轮讨论开始应先读取草稿正文，再用本工具查看未解决批注；已解决的批注不会返回。批注可能引用一段原文，也可能是文档级批注（anchor 为 document），后者请当作对整份草稿的意见处理。',
+      description: '列出一份讨论草稿中尚未解决的批注（id、选中的原文、批注内容）。注入的上下文与 discussion_read 已经给出未解决批注；本工具用于单独查看某份草稿的批注。已解决的批注不会返回。批注可能引用一段原文，也可能是文档级批注（anchor 为 document），后者请当作对整份草稿的意见处理。',
     },
     resolveComments: {
       description: '把一份讨论草稿中指定且未解决的批注标记为已解决，可附一句给用户的处理说明。只改批注状态，不改正文；标记后这些批注不再出现在未解决列表中。',
@@ -70,16 +70,16 @@ const TOOL_TEXT = {
       content: 'Initial Markdown body; you can start with only the goal and scope, then expand it later.',
     },
     read: {
-      description: 'Call once at the start of each discussion round to read the draft body and current unresolved annotations together. If the body has not changed since your last read or write, the body text is omitted; if the user edited it manually, a change diff and the latest full body are returned. Pass full: true to force the complete body when your context lacks it (for example after compaction).',
+      description: 'Read the draft body and current unresolved annotations. The system already injects the latest body and unresolved annotations of this session\'s most active draft into your context, so you normally do not need to call this tool; call it only to look at another draft, to restore the full body (for example after compaction), or when the user asks. When called, it reads the draft body and current unresolved annotations together: if the body has not changed since your last read or write, the body text is omitted; if the user edited it manually, a change diff and the latest full body are returned. Pass full: true to force the complete body when your context lacks it.',
       full: 'Optional. When true, returns the complete current body regardless of changes (to restore the base text when your context lacks it).',
     },
     update: {
-      description: 'Update a discussion draft\'s title or body and automatically refresh or open the Discussion area in this session\'s right sidebar. content replaces the whole body; call discussion_read first, edit from its latest full body, and preserve user edits. If the user edited the body since your last read, the write is rejected until you read again.',
+      description: 'Update a discussion draft\'s title or body and automatically refresh or open the Discussion area in this session\'s right sidebar. content replaces the whole body; edit from the latest full body in your injected context (or from a discussion_read result) and preserve user edits. If the user edited the body since your last seen version, the write is rejected until you retrieve the latest full text and merge it.',
       title: 'New draft title; omit to keep the title unchanged.',
       content: 'Complete updated Markdown body; omit to keep the body unchanged.',
     },
     listComments: {
-      description: 'List the unresolved annotations on a discussion draft (id, quoted text, annotation body). At the start of each discussion round, read the draft body first, then use this tool to view unresolved annotations; resolved annotations are not returned. An annotation may quote a passage or be document-level (anchor is document); treat the latter as feedback on the whole draft.',
+      description: 'List the unresolved annotations on a discussion draft (id, quoted text, annotation body). The injected context and discussion_read already carry unresolved annotations; use this tool to look at annotations of a specific draft on their own. Resolved annotations are not returned. An annotation may quote a passage or be document-level (anchor is document); treat the latter as feedback on the whole draft.',
     },
     resolveComments: {
       description: 'Mark selected unresolved annotations on a discussion draft as resolved, optionally with a short note for the user. Changes only annotation status, not the draft body; resolved annotations no longer appear in the unresolved list.',
@@ -105,7 +105,7 @@ function renderRead({ draft, comments, bodyChanged, fullRequested, diff }) {
     lines.push(draft.content.trim() === '' ? '（正文为空）' : draft.content)
   } else if (bodyChanged) {
     if (diff) lines.push('正文已被手动修改（或在你上次读取后更新），变更 diff 如下（仅帮助理解，权威底稿为下方全文）：', '```diff', diff, '```', '')
-    else lines.push('（以下是当前完整正文，请在此基础上修改，不要回退用户改动）')
+    else lines.push('（正文自你上次读取后已变化，变更较长未附 diff；以下是当前完整正文，请在此基础上修改，不要回退用户改动）')
     lines.push('最新完整正文：', '', draft.content.trim() === '' ? '（正文为空）' : draft.content)
   } else {
     lines.push('正文未变化，仍为你上次读取或写入的版本，此处不再重复全文。')

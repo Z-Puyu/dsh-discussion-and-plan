@@ -2,6 +2,13 @@
 
 本文件记录“讨论区”插件的版本变更，新版本写在最前。英文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 2027-01-01 · v1.4.0 把最新草稿正文与未解决批注注入模型上下文
+
+- **动态上下文注入**：新增 `src/context.js`，在 `systemPrompt.context()` 上注册 `discussion-plan:draft`（`order: 230`、`required: true`、`interpolate: false`）。`agent/pre-step` 里按会话异步读取工作区草稿，同步的 `text` 回调只读按会话缓存。文本包含当前会话最近活跃草稿（`sessionDrafts[sessionId][0]`，回退到工作区唯一的草稿）的标题、id、`contentRev`、完整正文和未解决批注，末尾带 `[discussion-plan:draft=<id> rev=<rev>]` 标记；没有可用草稿时为空串。正文或批注一变就生成新文本，内容不变不会重发，不设长度上限。
+- **已读回执与防覆盖**：注入本身不推进 `agentSeen`；只有 runtime-context 快照写进会话历史（`session/event` 的 `user/message`），从标记里解析出草稿与版本，且该版本仍是当前 `contentRev` 时，才推进本会话已读版本并补记 diff 快照（`DiscussionService.acknowledge`）。被拒绝、取消或重试的组装不推进；过期或重复的回执不改动；`discussion_update` 的未读防覆盖检查照常生效。
+- **工具与技能文案**：`discussion_read` 改为兜底（看别的草稿、压缩后取回全文、用户要求），工具描述不再要求“每轮必调”；`discussion_update`、`discussion_list_comments` 的描述改为以注入内容为底稿，并补上 `discussion_read` 全文分支缺失的“已变化”说明。内置技能把“每一轮开始调用一次”改成可判定的动作条件，说明注入会随正文与批注变化更新，并同步 `markdown.md`、`page.md` 的读取约定。
+- **文档、测试与版本**：中英文 README 与 DETAIL 新增上下文注入的说明；新增 `test/context.test.mjs` 覆盖注入渲染、标记解析、版本过期的回执不改已读、`agent/pre-step` 刷新缓存与快照事件触发已读。版本升至 `1.4.0`。
+
 ## 2027-01-01 · v1.3.1 优化侧边栏草稿字号、块级留白与列表缩进
 
 - **正文字号与标题层级**：正文和编辑器字号由写死的 `13.5px` 改为 `calc(var(--dsh-content-font-size, 14px) + 1px)`（默认 15px），跟随宿主“设置 → 外观 → 正文字号”同步缩放，行高 1.7；H1–H6 标题按 `23 / 20 / 17 / 15.5px` 拉开字号对比并加上方留白，首行标题收敛顶部间距。所有行垂直间距统一用 `padding` 而不是 `margin` 实现，避免 CodeMirror 行高测量与点击、光标定位偏差。

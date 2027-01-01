@@ -3,6 +3,7 @@
  */
 import { registerHttp } from './src/http.js'
 import { registerSkillProvider } from './src/skills.js'
+import { registerDraftContext } from './src/context.js'
 import { DiscussionService } from './src/service.js'
 import { registerTools } from './src/tools.js'
 
@@ -12,6 +13,9 @@ export const inject = ['tools']
 export function apply(ctx) {
   const service = new DiscussionService(ctx)
   registerTools(ctx, service)
+  ctx.inject(['systemPrompt'], mounted => {
+    mounted.effect(() => registerDraftContext(mounted, service), 'discussion-plan: draft context')
+  })
   ctx.inject(['webServer'], mounted => {
     mounted.effect(() => registerHttp(mounted.webServer, service), 'discussion-plan: http routes')
   })
