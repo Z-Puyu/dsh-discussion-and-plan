@@ -181,7 +181,7 @@ Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMi
 
 ### 支持的 Markdown
 
-讨论区正文由基于 CodeMirror 6 的 Live Preview 显示（见上文“正文（Live Preview 编辑）”），装饰由 Lezer Markdown 语法树和自定义数学扩展驱动。所有隐藏标记和块级 Widget 共用一个展开判断：光标/选区触碰区间，或区间与任一未解决批注、`editRange`（正在编辑的引文）、`focusRange`（聚焦区间）相交时展开源码。展开源码后所有批注高亮 `.dsp-mark`、角标锚点与源码偏移保持一致。
+讨论区正文由基于 CodeMirror 6 的 Live Preview 显示（见上文“正文（Live Preview 编辑）”），装饰由 Lezer Markdown 语法树和自定义数学扩展驱动。所有隐藏标记和块级 Widget 共用一个展开判断：光标/选区触碰区间，或区间与任一未解决批注、`editRange`（正在编辑的引文）、`focusRange`（聚焦区间）相交时展开源码。展开源码后所有批注高亮 `.dsp-mark`、角标锚点与源码偏移保持一致。块级 widget 的竖直留白一律用 `padding` 而不用 `margin`：CodeMirror 用量到的元素矩形作为行块高度，`margin` 不计入，累积后会让高度树比实际 DOM 矮，鼠标点击或拖选就会落到下一行。
 
 - **标题与行内样式**：ATX 1 到 6 级标题和 Setext 一级/二级标题显示标题字号（随 `--dsh-content-font-delta` 调整的 23/20/17/15.5px）与字重，并通过 `.cm-line` 的 `padding-top`/`padding-bottom`（不用 `margin`，避免影响 CodeMirror 行高测量与点击定位）留出层级呼吸间距，正文首行 `padding-top` 收敛（Setext 的下划线行在非展开态隐藏标记并压缩行高）；粗体（700 字重）、斜体、删除线、行内代码（`--dsw-alias-markdown-inline-code` 底色加细边框）和引用左边框直接渲染，引用文字使用 `--dsw-alias-label-primary` 正文色。转义标点（`Escape` 节点，如 `\*`）在非展开态隐藏反斜杠、保留标点本身。
 - **代码块**：顶层普通围栏代码块在非展开态整块替换为 React portal 渲染的宿主 `<CodeBlock>`（shiki 语法高亮支持 C# 等全语言，语言名取自 `CodeInfo` 首个词，自带语言标签与“复制”按钮，文案键 `code.copy`/`code.copied`），不执行代码。点击卡片代码区域（非按钮）按点击位置估算行号把空光标 dispatch 到对应源码行首并聚焦，展开为 `.dsp-cm-code-line` 源码行；展开态对 JavaScript/TypeScript/JSX/TSX/CSS/HTML/Markdown 等已随 `lang-markdown` 内联的语言通过 `codeLanguages` 叠加 Lezer `classHighlighter` 着色，其他语言展开态为等宽源码。块引用或列表内嵌套的代码块不做整块替换，退回源码行样式。

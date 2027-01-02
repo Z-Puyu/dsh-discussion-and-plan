@@ -2,6 +2,11 @@
 
 本文件记录“讨论区”插件的版本变更，新版本写在最前。英文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 2027-01-02 · v1.6.1 修复表格等块组件让鼠标点击落到下一行
+
+- **块级 widget 的竖直留白改用 padding**：`.dsp-cm-table-widget`、`.dsp-cm-code-widget`、`.dsp-cm-visual-widget`、`.dsp-cm-math-block` 的竖直 `margin` 换成等值 `padding`。CodeMirror 用元素矩形量块高、不把 `margin` 计入高度树，每多一个块组件，下方 DOM 就比高度树低 24–30px，滚到草稿中段后点击或拖选就会落到下一行。用户报告的那次，列表上方有两个表格，累计偏移 48px，点编号 1 的列表项落到了编号 2 那一行。
+- **测试、文档与版本**：e2e 增加断言——块组件收起时各 `.cm-line` 的 DOM 顶即 `lineBlockAt.top`，点击表格下方的行落在该行；同步中英文 DETAIL 与更新日志，版本升至 `1.6.1`。
+
 ## 2027-01-02 · v1.6.0 草稿注入改为插件自己的独立快照消息
 
 - **独立注入**：草稿注入不再注册到宿主的 runtime-context 联合快照，改由 `agent/pre-step` 有变化时追加一条 `source.kind === 'discussion-plan'`、`form: 'snapshot'` 的用户消息（段落名 `discussion-plan:draft`）。界面单独显示一行「上下文注入 · discussion-plan」；草稿变化不再连带重发工作目录、沙箱策略等未变的动态上下文。没有可用草稿、草稿状态没变或本步没有要投递的消息时不追加，最近一条快照继续有效；已读回执改认本插件自己的快照消息。

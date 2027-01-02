@@ -594,6 +594,41 @@ test('Live Preview 浏览器端到端：渲染装饰、自动保存、批注、�
     await clickFirstParagraph()
     await page.waitForSelector('.dsp-cm-math-block', { timeout: 5000 })
 
+    // 6h-2. 块级 widget 的竖直留白必须计入高度树：表格、代码块、可视化块、公式块下方的 DOM 行顶要与 lineBlockAt.top 一致，
+    // 否则按高度查行会把点击算到下一行。
+    await page.waitForTimeout(200)
+    const layoutRows = await page.evaluate(() => {
+      const content = document.querySelector('.cm-content')
+      const view = content.cmTile.root.view
+      const doc = view.state.doc
+      const base = content.getBoundingClientRect().top + view.viewState.paddingTop
+      const rows = []
+      for (const el of content.querySelectorAll('.cm-line')) {
+        const n = doc.lineAt(view.posAtDOM(el, 0)).number
+        const r = el.getBoundingClientRect()
+        const b = view.lineBlockAt(doc.line(n).from)
+        rows.push({ n, diff: Math.round((r.top - base - b.top) * 10) / 10 })
+      }
+      return rows
+    })
+    assert.ok(layoutRows.length > 0, '至少有渲染的文本行可供对照')
+    const misaligned = layoutRows.filter(r => Math.abs(r.diff) > 1)
+    assert.deepEqual(misaligned, [], `DOM 行顶应与高度树行块顶一致，偏差行: ${JSON.stringify(misaligned.slice(0, 6))}`)
+
+    const formulaLine = page.locator('.cm-line', { hasText: '行内公式' }).first()
+    const formulaLineNo = await formulaLine.evaluate(el => {
+      const view = document.querySelector('.cm-content').cmTile.root.view
+      return view.state.doc.lineAt(view.posAtDOM(el, 0)).number
+    })
+    await formulaLine.click({ position: { x: 4, y: 8 } })
+    await page.waitForTimeout(150)
+    const clickedLineNo = await page.evaluate(() => {
+      const view = document.querySelector('.cm-content').cmTile.root.view
+      return view.state.doc.lineAt(view.state.selection.main.anchor).number
+    })
+    assert.equal(clickedLineNo, formulaLineNo, `点击表格与公式块下方的行应落在该行，实际落在第 ${clickedLineNo} 行`)
+    await clickFirstParagraph()
+
     // 6i. 块内有批注时保持源码展开：给代码块一行预置文字批注并触发同步，代码块不收回卡片。
     const modelState = (await service.state({ sessionId: 'e2e-session' })).drafts.find(d => d.id === draft.id)
     await tools[1].execute({ ref: draft.id }, execFor)

@@ -2,6 +2,11 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
+## 2027-01-02 · v1.6.1 fix mouse clicks landing on the next line below block widgets
+
+- **Block widget spacing uses padding.** The vertical `margin` on `.dsp-cm-table-widget`, `.dsp-cm-code-widget`, `.dsp-cm-visual-widget`, and `.dsp-cm-math-block` becomes equivalent `padding`. CodeMirror measures a block by its element rectangle and does not count margins in its height tree, so each block shifted the DOM 24–30px below the tree; when scrolled into the middle of a draft, a click or drag landed on the next line. In the reported case, two tables above the list accumulated 48px, so clicking list item 1 landed on item 2.
+- **Tests, docs, and version.** The e2e test asserts that, with block widgets collapsed, each `.cm-line`'s DOM top equals `lineBlockAt.top` and that clicking the line below the table selects that line; Chinese and English DETAIL and the changelog are synchronised, and the version rises to `1.6.1`.
+
 ## 2027-01-02 · v1.6.0 inject draft changes as the plugin's own snapshot message
 
 - **Independent injection.** The draft injection no longer registers in the host's runtime-context union snapshot; an `agent/pre-step` handler appends a user message with `source.kind === 'discussion-plan'`, `form: 'snapshot'`, section `discussion-plan:draft`, only when something changed. The interface shows it as a separate “Context injection · discussion-plan” row, and draft changes no longer resend unchanged working directory, sandbox policy, or other dynamic context. Nothing is appended when there is no usable draft, the draft is unchanged, or the step has no messages to deliver; the latest snapshot stays in force, and the ack now recognises the plugin's own snapshot message.

@@ -1297,10 +1297,11 @@ const CSS_TEXT = `
 .dsp-cm-hr { display:block; width:100%; border:0; border-top:1px solid var(--dsw-alias-border-l1); margin:16px 0; }
 .dsp-cm-setext-mark-line { font-size:0; line-height:0; min-height:0; height:0; padding:0 !important; }
 .dsp-cm-task-checkbox { width:13px; height:13px; margin:0 2px 0 1px; accent-color:var(--dsw-alias-brand-primary); cursor:pointer; vertical-align:middle; }
-.dsp-cm-visual-widget { margin:10px 0 14px; }
-.dsp-cm-code-widget { margin:10px 0 14px; }
+/* 块级 widget 的竖直留白必须用 padding：CodeMirror 用量到的元素矩形作行块高度，margin 不计入，会让高度树比 DOM 矮、点击落到下一行。 */
+.dsp-cm-visual-widget { padding:10px 0 14px; }
+.dsp-cm-code-widget { padding:10px 0 14px; }
 .dsp-cm-code-widget > * { margin:0 !important; }
-.dsp-cm-table-widget { margin:10px 0 14px; }
+.dsp-cm-table-widget { padding:10px 0 14px; }
 .dsp-cm-table-scroll { overflow-x:auto; border:1px solid var(--dsw-alias-border-l1); border-radius:10px; }
 .dsp-cm-table { border-collapse:collapse; width:100%; font-size:13.5px; line-height:1.6; }
 .dsp-cm-table th, .dsp-cm-table td { padding:8px 12px; text-align:left; vertical-align:top; border-bottom:1px solid var(--dsw-alias-border-l1); }
@@ -1314,7 +1315,7 @@ const CSS_TEXT = `
 .dsp-cm-image-failed .dsp-cm-image-fallback { display:inline-block; }
 .dsp-cm-math-widget { cursor:text; transition:background-color .12s ease; }
 .dsp-cm-math-widget:hover { background-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 5%, transparent); border-radius:6px; }
-.dsp-cm-math-block { display:block; margin:14px 0 16px; padding:10px 14px; text-align:center; overflow-x:auto; border-radius:10px; }
+.dsp-cm-math-block { display:block; margin:0; padding:24px 14px 26px; text-align:center; overflow-x:auto; border-radius:10px; }
 .dsp-cm-math-inline { display:inline-block; }
 .dsp-cm-math-error { color:var(--dsw-alias-state-warn-primary); }
 .dsp-cm-code-line .tok-keyword { color:#cf222e; }
