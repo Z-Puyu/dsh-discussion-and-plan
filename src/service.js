@@ -128,10 +128,10 @@ export class DiscussionService {
     if (change === null) {
       const sections = changedSections(base, draft.content)
       if (sections.length === 0) return renderDraftChange(draft, { kind: 'unknown' }, language)
-      return renderDraftChange(draft, { kind: 'large', baseRev: seenRev, sections }, language)
+      return renderDraftChange(draft, { kind: 'large', baseRev: seenRev }, language)
     }
     if (change.text.length > MAX_DIFF_CHARS) {
-      return renderDraftChange(draft, { kind: 'large', baseRev: seenRev, sections: changedSections(base, draft.content) }, language)
+      return renderDraftChange(draft, { kind: 'large', baseRev: seenRev }, language)
     }
     return renderDraftChange(draft, { kind: 'diff', baseRev: seenRev, diff: change.text }, language)
   }

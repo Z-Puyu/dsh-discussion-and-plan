@@ -45,7 +45,7 @@ const TOOL_TEXT = {
       content: '初始 Markdown 正文；刚开始可以只写目标与范围，之后再补充。',
     },
     read: {
-      description: '读取草稿正文与当前未解决批注。草稿有变化时，系统只把相对你上次已读版本的行级 diff（或变化小节清单）与当前全部未解决批注注入上下文，不注入全文；需要完整正文时调用本工具，例如注入提示调用 discussion_read、查看别的草稿、上下文压缩后取回全文或用户明确要求时。调用时同时读取草稿正文与当前未解决批注：正文自你上次读取或写入后未变化时不重复返回正文；若用户手动修改过正文，会返回变更 diff 和最新完整正文。',
+      description: '读取草稿正文与当前未解决批注。草稿有变化时，系统只把相对你上次已读版本的行级 diff（或一句改动过大的提示）与当前全部未解决批注注入上下文，不注入全文；需要完整正文时调用本工具，例如注入提示调用 discussion_read、查看别的草稿、上下文压缩后取回全文或用户明确要求时。调用时同时读取草稿正文与当前未解决批注：正文自你上次读取或写入后未变化时不重复返回正文；若用户手动修改过正文，会返回变更 diff 和最新完整正文。',
       full: '可选。设为 true 时无论正文是否变化都返回当前完整正文（用于上下文缺少全文时对齐底稿）。',
     },
     update: {
@@ -70,7 +70,7 @@ const TOOL_TEXT = {
       content: 'Initial Markdown body; you can start with only the goal and scope, then expand it later.',
     },
     read: {
-      description: 'Read the draft body and current unresolved annotations. When the draft changes, the system injects only a line-level diff against the revision you last read (or a list of changed sections) and all current unresolved annotations, never the full body. Call this tool when you need the full body: for example when an injection asks you to call discussion_read, to look at another draft, to restore the full text after compaction, or when the user asks. When called, it reads the draft body and current unresolved annotations together: if the body has not changed since your last read or write, the body text is omitted; if the user edited it manually, a change diff and the latest full body are returned. Pass full: true to force the complete body when your context lacks it.',
+      description: 'Read the draft body and current unresolved annotations. When the draft changes, the system injects only a line-level diff against the revision you last read (or a one-line notice when the change is too large) and all current unresolved annotations, never the full body. Call this tool when you need the full body: for example when an injection asks you to call discussion_read, to look at another draft, to restore the full text after compaction, or when the user asks. When called, it reads the draft body and current unresolved annotations together: if the body has not changed since your last read or write, the body text is omitted; if the user edited it manually, a change diff and the latest full body are returned. Pass full: true to force the complete body when your context lacks it.',
       full: 'Optional. When true, returns the complete current body regardless of changes (to restore the base text when your context lacks it).',
     },
     update: {

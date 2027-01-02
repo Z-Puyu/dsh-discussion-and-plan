@@ -7,7 +7,7 @@ import { DiscussionService } from '../src/service.js'
 import { readState } from '../src/store.js'
 import { buildTools } from '../src/tools.js'
 import { changedSections, sectionedDiff } from '../src/diff.js'
-import { CONTEXT_NAME, parseDraftContextAck, registerDraftContext, renderDraftChange } from '../src/context.js'
+import { CONTEXT_KIND, CONTEXT_NAME, parseDraftContextAck, registerDraftContext, renderDraftChange } from '../src/context.js'
 
 const S1 = 'session-1'
 const S2 = 'session-2'
@@ -53,7 +53,7 @@ test('sectionedDiff 标明改动所在小节；changedSections 列出变化小�
   assert.equal(sectionedDiff('a\n'.repeat(500), 'b\n'.repeat(500)), null)
 })
 
-test('注入渲染：diff、变化小节清单、批注、标题各有形态，标记带回状态指纹', () => {
+test('注入渲染：diff、过大提示、批注、标题各有形态，每条都带全部未解决批注，标记带回状态指纹', () => {
   const draft = {
     id: 'd-12345678', title: '方案', content: '第一段\n第二段', contentRev: 3,
     comments: [
@@ -78,8 +78,10 @@ test('注入渲染：diff、变化小节清单、批注、标题各有形态，�
   const title = renderDraftChange(draft, { kind: 'title' })
   assert.match(title, /标题已更新/)
   assert.match(title, /《方案》/)
-  assert.doesNotMatch(title, /补充/)
-  assert.doesNotMatch(title, /第一段/)
+  assert.match(title, /未解决批注（1 条）/)
+  assert.match(title, /补充/)
+  assert.doesNotMatch(title, /c-2/)
+  assert.doesNotMatch(title, /第一段\n第二段/)
 
   const comments = renderDraftChange(draft, { kind: 'comments' })
   assert.match(comments, /正文未变/)
@@ -87,14 +89,18 @@ test('注入渲染：diff、变化小节清单、批注、标题各有形态，�
   assert.match(comments, /补充/)
   assert.doesNotMatch(comments, /第一段\n第二段/)
 
-  const large = renderDraftChange(draft, { kind: 'large', baseRev: 2, sections: ['范围', ''] })
-  assert.match(large, /- 范围/)
-  assert.match(large, /- （正文开头）/)
+  const large = renderDraftChange(draft, { kind: 'large', baseRev: 2 })
+  assert.match(large, /改动过大/)
   assert.match(large, /discussion_read/)
+  assert.match(large, /未解决批注（1 条）/)
+  assert.match(large, /补充/)
+  assert.doesNotMatch(large, /- 范围/)
   assert.doesNotMatch(large, /第一段\n第二段/)
 
   const unknown = renderDraftChange(draft, { kind: 'unknown' })
   assert.match(unknown, /discussion_read/)
+  assert.match(unknown, /未解决批注（1 条）/)
+  assert.match(unknown, /补充/)
   assert.doesNotMatch(unknown, /第一段\n第二段/)
 
   assert.match(renderDraftChange(draft, { kind: 'comments' }, 'en'), /Unresolved annotations \(1\)/)
@@ -160,20 +166,20 @@ test('服务：未变不注入，用户改正文给 diff，模型写入后不重
     assert.match(await tools[1].execute({}, execFor(ws, S2)), /最新完整正文/)
     assert.equal(await service.contextText(inputFor(ws, S2)), '')
 
-    // 只改标题：改动的会话不重发；另一会话收到只提标题的轻量注入，不带正文。
+    // 只改标题：改动的会话不重发；另一会话收到标题更新提示，带上当前全部未解决批注（此时没有）。
     assert.match(await tools[2].execute({ title: '改过的标题' }, execFor(ws, S1)), /已更新讨论草稿《改过的标题》/)
     assert.equal(await service.contextText(inputFor(ws, S1)), '')
     const titleText = await service.contextText(inputFor(ws, S2))
     assert.match(titleText, /标题已更新/)
     assert.match(titleText, /改过的标题/)
     assert.doesNotMatch(titleText, /新一/)
-    assert.doesNotMatch(titleText, /未解决批注/)
+    assert.match(titleText, /未解决批注：0 条/)
     const titleAck = parseDraftContextAck(titleText)
     assert.equal(await service.acknowledge(inputFor(ws, S2), titleAck), false)
     assert.equal(await service.contextText(inputFor(ws, S2)), '')
 
     // 用户加批注：正文没变，注入当前全部未解决批注。
-    await service.addComment({ sessionId: S2 }, { draftId, anchor: 'text', quote: '新一', body: '再润色一下' })
+    const added = await service.addComment({ sessionId: S2 }, { draftId, anchor: 'text', quote: '新一', body: '再润色一下' })
     const commentsText = await service.contextText(inputFor(ws, S1))
     assert.match(commentsText, /正文未变/)
     assert.match(commentsText, /未解决批注（1 条）/)
@@ -182,12 +188,29 @@ test('服务：未变不注入，用户改正文给 diff，模型写入后不重
     const commentsAck = parseDraftContextAck(commentsText)
     assert.equal(await service.acknowledge(inputFor(ws, S1), commentsAck), false)
     assert.equal(await service.contextText(inputFor(ws, S1)), '')
+
+    // 只改标题也带上当前全部未解决批注。
+    assert.match(await tools[2].execute({ title: '再改标题' }, execFor(ws, S2)), /已更新讨论草稿《再改标题》/)
+    const titleWithComments = await service.contextText(inputFor(ws, S1))
+    assert.match(titleWithComments, /标题已更新/)
+    assert.match(titleWithComments, /未解决批注（1 条）/)
+    assert.match(titleWithComments, /再润色一下/)
+    assert.equal(await service.acknowledge(inputFor(ws, S1), parseDraftContextAck(titleWithComments)), false)
+    assert.equal(await service.contextText(inputFor(ws, S1)), '')
+
+    // 批注全部解决：新快照写明当前没有未解决批注。
+    await service.resolveComment({ sessionId: S2 }, { draftId, commentId: added.comment.id })
+    const clearedText = await service.contextText(inputFor(ws, S1))
+    assert.match(clearedText, /未解决批注：0 条/)
+    assert.doesNotMatch(clearedText, /再润色一下/)
+    assert.equal(await service.acknowledge(inputFor(ws, S1), parseDraftContextAck(clearedText)), false)
+    assert.equal(await service.contextText(inputFor(ws, S1)), '')
   } finally {
     await rm(root, { recursive: true, force: true })
   }
 })
 
-test('服务：改动过大时只列变化小节并提示 discussion_read，不带正文片段', async () => {
+test('服务：改动过大时只发一句提示 discussion_read，不带正文片段', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsp-context-large-'))
   try {
     const ws = join(root, 'ws')
@@ -200,9 +223,9 @@ test('服务：改动过大时只列变化小节并提示 discussion_read，不�
     const draft = (await service.state({ sessionId: S1 })).drafts[0]
     await service.saveUserDraft({ sessionId: S2 }, { draftId: draft.id, content: `## 甲\n${next}\n\n## 乙\n保留内容`, baseRev: draft.contentRev })
     const text = await service.contextText(inputFor(ws, S1))
-    assert.match(text, /变化较大/)
-    assert.match(text, /- 甲/)
+    assert.match(text, /改动过大/)
     assert.match(text, /discussion_read/)
+    assert.doesNotMatch(text, /- 甲/)
     assert.doesNotMatch(text, /旧行内容第/)
     assert.doesNotMatch(text, /新行内容第/)
     assert.doesNotMatch(text, /保留内容/)
@@ -211,13 +234,12 @@ test('服务：改动过大时只列变化小节并提示 discussion_read，不�
   }
 })
 
-test('注册注入：pre-step 刷新缓存；runtime-context 快照写进会话后触发已读并停止重发', async () => {
+test('注册注入：pre-step 有变化才追加独立快照；快照写进会话后触发已读并停止重发', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsp-context-reg-'))
   try {
     const ws = join(root, 'ws')
     await mkdir(ws, { recursive: true })
     const handlers = new Map()
-    let definition
     const ctx = {
       ...fakeContext(ws),
       on(name, fn) {
@@ -229,12 +251,6 @@ test('注册注入：pre-step 刷新缓存；runtime-context 快照写进会话�
           if (index >= 0) list.splice(index, 1)
         }
       },
-      systemPrompt: {
-        context(def) {
-          definition = def
-          return () => {}
-        },
-      },
       logger: { warn() {} },
     }
     const service = new DiscussionService(ctx)
@@ -242,16 +258,25 @@ test('注册注入：pre-step 刷新缓存；runtime-context 快照写进会话�
     const draft = (await service.state({ sessionId: S1 })).drafts[0]
 
     const dispose = registerDraftContext(ctx, service)
-    assert.equal(definition.name, CONTEXT_NAME)
-    assert.equal(definition.interpolate, false)
-    assert.equal(definition.required, true)
     const agent = { session: { id: S2, header: { cwd: ws } } }
-    assert.equal(definition.text({ agent }), '')
-
     const preStep = handlers.get('agent/pre-step')[0]
-    const decision = await preStep({ agent }, async () => ({ kind: 'enter', messages: [] }))
+    const enter = messages => preStep({ agent }, async () => ({ kind: 'enter', messages }))
+    const userMessage = { id: 'm-1', role: 'user', content: [{ type: 'text', text: '用户消息' }], source: { kind: 'user' } }
+
+    // 本步没有要投递的消息时，不凭空追加草稿快照。
+    assert.equal((await enter([])).messages.length, 0)
+
+    // 有消息且草稿有变化（S2 未读过正文）：追加一条本插件自己的快照消息，不走 runtime-context。
+    const decision = await enter([userMessage])
     assert.equal(decision.kind, 'enter')
-    const rendered = definition.text({ agent })
+    assert.equal(decision.messages.length, 2)
+    assert.equal(decision.messages[0], userMessage)
+    const injected = decision.messages[1]
+    assert.equal(injected.role, 'user')
+    assert.equal(injected.source.kind, CONTEXT_KIND)
+    assert.equal(injected.source.form, 'snapshot')
+    assert.deepEqual(injected.source.sections.map(section => section.name), [CONTEXT_NAME])
+    const rendered = injected.source.sections[0].text
     assert.match(rendered, /discussion_read/)
     assert.doesNotMatch(rendered, /初稿内容/)
     assert.deepEqual({ draftId: parseDraftContextAck(rendered).draftId, rev: parseDraftContextAck(rendered).rev }, { draftId: draft.id, rev: draft.contentRev })
@@ -260,12 +285,16 @@ test('注册注入：pre-step 刷新缓存；runtime-context 快照写进会话�
     assert.equal((await readState(ws)).drafts[0].agentSeen[S2], undefined)
     handlers.get('session/event')[0](
       { id: S2, header: { cwd: ws } },
-      { type: 'user/message', data: { source: { kind: 'runtime-context', form: 'snapshot', sections: [{ name: CONTEXT_NAME, text: rendered }] } } },
+      { type: 'user/message', data: injected },
     )
     await new Promise(resolve => setTimeout(resolve, 50))
     assert.equal((await readState(ws)).drafts[0].agentSeen[S2], draft.contentRev)
-    // 已确认写入的这份状态不再重发。
-    assert.equal(await service.contextText({ sessionId: S2, cwd: ws }), '')
+    // 已确认写入的这份状态不再追加新消息。
+    assert.equal((await enter([userMessage])).messages.length, 1)
+    // 被拒绝的决策原样透传，不注入。
+    const rejected = await preStep({ agent }, async () => ({ kind: 'reject' }))
+    assert.equal(rejected.kind, 'reject')
+    assert.equal(rejected.messages, undefined)
     dispose()
     assert.equal(handlers.get('agent/pre-step').length, 0)
     assert.equal(handlers.get('session/event').length, 0)

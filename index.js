@@ -13,9 +13,7 @@ export const inject = ['tools']
 export function apply(ctx) {
   const service = new DiscussionService(ctx)
   registerTools(ctx, service)
-  ctx.inject(['systemPrompt'], mounted => {
-    mounted.effect(() => registerDraftContext(mounted, service), 'discussion-plan: draft context')
-  })
+  ctx.effect(() => registerDraftContext(ctx, service), 'discussion-plan: draft context')
   ctx.inject(['webServer'], mounted => {
     mounted.effect(() => registerHttp(mounted.webServer, service), 'discussion-plan: http routes')
   })

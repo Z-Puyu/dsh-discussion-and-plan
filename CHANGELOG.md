@@ -2,6 +2,13 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
+## 2027-01-02 · v1.6.0 inject draft changes as the plugin's own snapshot message
+
+- **Independent injection.** The draft injection no longer registers in the host's runtime-context union snapshot; an `agent/pre-step` handler appends a user message with `source.kind === 'discussion-plan'`, `form: 'snapshot'`, section `discussion-plan:draft`, only when something changed. The interface shows it as a separate “Context injection · discussion-plan” row, and draft changes no longer resend unchanged working directory, sandbox policy, or other dynamic context. Nothing is appended when there is no usable draft, the draft is unchanged, or the step has no messages to deliver; the latest snapshot stays in force, and the ack now recognises the plugin's own snapshot message.
+- **Every snapshot carries all open annotations.** Body, annotation, and title changes all include all current unresolved annotations, saying 0 after they are cleared; a title-only change no longer sends an annotation-free notice.
+- **A single notice for oversized changes.** When no diff can be computed (changed span too large, diff above 4000 characters, or no earlier version), the snapshot is a notice without the body that tells the model to call `discussion_read`; changed sections are no longer listed.
+- **Tests, docs, and version.** `test/context.test.mjs` covers the form and trigger of the independent snapshot message, annotations on title changes, clearing annotations, the oversized-change notice, and ack advancement; Chinese and English README, DETAIL, bundled skill notes, and the changelog are synchronised, and the version rises to `1.6.0`.
+
 ## 2027-01-02 · v1.5.0 inject draft changes and unresolved annotations instead of the full body
 
 - **Changes only.** `contextText` decides injection from per-session seen state and returns an empty string when nothing changed, so other dynamic context changes (such as the sandbox policy) no longer drag the draft along; after the model uses `discussion_create`, `discussion_read`, `discussion_update`, `discussion_list_comments`, or `discussion_resolve_comments`, content it has just written is not injected straight back. The seen fingerprint for the title and open-annotation set (`contextSeen`) lives in Host memory per workspace, draft, and session, capped at 64 entries.
