@@ -2,7 +2,7 @@
 
 [English](DETAIL.md) | **简体中文**
 
-本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 1.4.0）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
+本文说明“讨论区”插件（包名 `dsh-discussion-and-plan`，版本 1.5.0）的功能与行为，面向使用插件的用户和基于插件继续开发的人。安装与使用说明见 [README.zh.md](../README.zh.md)，版本记录见 [CHANGELOG.zh.md](../CHANGELOG.zh.md)。
 
 ## 术语
 
@@ -37,7 +37,7 @@
 - **读取**：按下面的规则定位草稿，把草稿记入读取者的涉及列表。模型工具 `discussion_read` 返回标题、id、更新时间、正文（正文未变时省略全文）和当前未解决批注，规则见下文“模型工具”。
 - **更新**：标题和正文至少传入一个，传入的内容整体替换对应字段。只传标题时正文不变，只传正文时标题不变。传入的值与当前值相同视为没有变化，不更新时间、不调整顺序、不递增序号，也不产生自动打开事件。模型更新正文时有实际变化则更新更新时间、把草稿移到最前、记入操作者的涉及列表并产生自动打开事件；用户从界面手动保存正文时不置顶、不产生自动打开事件。
 - **顺序与时间**：`updatedAt` 只反映标题或正文的实际更新。新建或模型更新的草稿排在草稿列表最前；用户手动编辑保存与添加批注不改变草稿在列表中的位置。
-- **版本跟踪**：每份草稿带 `contentRev`（正文每次实际变化加 1，空初始正文为 0）和 `agentSeen`（对象，按会话 id 记录该会话模型最近一次读取或写入时的 `contentRev`）。模型新建、成功写入、`discussion_read` 返回或注入快照写进会话历史时更新本会话的 `agentSeen[sessionId]`（见“上下文注入”）；用户通过浏览器接口保存正文只递增 `contentRev`，不修改 `agentSeen`。用于给模型生成变更 diff 的上次全文快照只保存在 Host 的 `DiscussionService` 内存中（按工作区路径、草稿 id 和会话 id 记录，最多缓存 64 份），不写入 `store.json`；进程重启后没有快照时只回最新全文、省略 diff。
+- **版本跟踪**：每份草稿带 `contentRev`（正文每次实际变化加 1，空初始正文为 0）和 `agentSeen`（对象，按会话 id 记录该会话模型最近一次读取或写入时的 `contentRev`）。模型新建、成功写入、`discussion_read` 返回或注入快照写进会话历史时更新本会话的 `agentSeen[sessionId]`（见“上下文注入”）；用户通过浏览器接口保存正文只递增 `contentRev`，不修改 `agentSeen`。用于给模型生成变更 diff 的上次全文快照只保存在 Host 的 `DiscussionService` 内存中（按工作区路径、草稿 id 和会话 id 记录，最多缓存 64 份），不写入 `store.json`；进程重启后没有快照时只回最新全文、省略 diff。每个会话是否已见过当前草稿的标题与未解决批注集合同样只记在内存里（`contextSeen`，同样的 64 条上限）；重启后首次注入只发一条“正文未变、当前未解决批注”的同步，之后照常去重。
 - 草稿不能删除或归档，也没有草稿级版本历史。标题可以更新，id 始终不变。
 
 ### 定位草稿
@@ -79,7 +79,7 @@ Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMi
 | 工具 | 参数 | 行为 |
 | --- | --- | --- |
 | `discussion_create` | `title`（必填）、`content`（可选，默认空） | 在当前工作区新建草稿，返回标题、id 与后续引用提示。记入涉及列表并产生自动打开事件。 |
-| `discussion_read` | `ref`（可选）、`full`（可选，布尔值） | 一次返回标题、id、更新时间、正文状态和当前全部未解决批注（来自同一次数据快照）。若 `agentSeen[sessionId]` 与 `contentRev` 相等（正文自本会话模型上次读取或写入后未变），省略正文全文并说明“正文未变化”；不等时返回“正文已被修改”提示、相对本会话上次所读版本的行级 diff（`src/diff.js` 生成，有缓存快照且中间改动不超过 400 行时提供）和最新完整正文。传 `full: true` 时强制返回完整正文（供上下文压缩后对齐底稿）。调用后把本会话 `agentSeen` 推进到当前 `contentRev`。记入涉及列表。 |
+| `discussion_read` | `ref`（可选）、`full`（可选，布尔值） | 一次返回标题、id、更新时间、正文状态和当前全部未解决批注（来自同一次数据快照）。若 `agentSeen[sessionId]` 与 `contentRev` 相等（正文自本会话模型上次读取或写入后未变），通常省略正文全文并说明“正文未变化”；但如果模型此前只收到过 diff 注入、还没有当前版本的全文（`fullTextSeen` 记录的版本不等于 `contentRev`），直接给出当前完整正文。不等时返回“正文已被修改”提示、相对本会话上次所读版本的行级 diff（`src/diff.js` 生成，有缓存快照且中间改动不超过 400 行时提供）和最新完整正文。传 `full: true` 时强制返回完整正文（供上下文压缩后对齐底稿）。调用后把本会话 `agentSeen` 推进到当前 `contentRev`。记入涉及列表。 |
 | `discussion_update` | `ref`、`title`、`content`（均可选，后两者至少一个，`content` 为完整 Markdown） | 保存实际变化并触发右侧讨论区刷新/打开。写入正文前检查防覆盖保护：若当前会话的 `agentSeen[sessionId]` 与草稿 `contentRev` 不一致（说明自模型上次读取后用户手动改过正文），拒绝写入并返回 `【未写入】` 文本提示先调用 `discussion_read` 合并用户改动（不设强制覆盖参数）。成功写入后同步推进本会话 `agentSeen` 与 `contentRev`。 |
 | `discussion_list_comments` | `ref`（可选） | 列出未解决批注的 id、选中的原文和批注内容；文档级批注输出为“文档级批注”。没有时返回提示。记入涉及列表。 |
 | `discussion_resolve_comments` | `ref`（可选）、`comment_ids`（必填，字符串数组）、`note`（可选） | 把其中未解决的批注标为已解决并附上说明，返回已解决、原本已解决、未找到三类 id。有批注被解决时记入涉及列表。 |
@@ -90,11 +90,20 @@ Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMi
 
 ## 上下文注入
 
-插件在 `systemPrompt` 服务上用 `context()` 注册一条动态运行时上下文（`src/context.js`，名称 `discussion-plan:draft`，`order: 230`，`required: true`，`interpolate: false`）。`text` 回调是同步的：`agent/pre-step` 里按 `agent.session.id` 异步读工作区与草稿，把渲染好的文本放进按会话的缓存，`text` 只读缓存。文本包含当前会话最近活跃草稿（`sessionDrafts[sessionId][0]`，回退到工作区唯一的草稿）的标题、id、`contentRev`、完整正文和未解决批注，末尾带一行 `[discussion-plan:draft=<id> rev=<rev>]` 标记；没有可用草稿时为空串。同样内容渲染出的字符串完全一致，文本不变时 DSH 不会重复发送快照；快照作为 user 角色的 runtime-context 消息进入会话历史，被压缩替换后下一次组装会重新注入。
+插件在 `systemPrompt` 服务上用 `context()` 注册一条动态运行时上下文（`src/context.js`，名称 `discussion-plan:draft`，`order: 230`，`required: true`，`interpolate: false`）。`text` 回调是同步的：`agent/pre-step` 里按 `agent.session.id` 异步读工作区与草稿，把渲染好的文本放进按会话的缓存，`text` 只读缓存。注入只针对当前会话最近活跃草稿（`sessionDrafts[sessionId][0]`，回退到工作区唯一的草稿）；没有可用草稿或草稿状态没变时文本为空串，宿主不会追加这条 section。快照作为 user 角色的 runtime-context 消息进入会话历史，被压缩替换后下一次组装会重新注入。
 
-注入只读，不推进 `agentSeen`：只有运行时上下文快照写进会话历史（`session/event` 的 `user/message`，`source.kind === 'runtime-context'` 且 `form === 'snapshot'`）且其中标记的 `rev` 仍是当前 `contentRev` 时，服务才把该会话的已读版本推进到 `rev`，并像 `discussion_read` 一样记录涉及列表与 diff 快照（`DiscussionService.acknowledge`）。被拒绝、取消或重试的组装不会推进已读；版本过期（用户又改了正文）或重复的回执不改动。
+注入内容按会话的已见状态决定（`DiscussionService.contextText`）：
 
-`discussion_read` 保留为兜底：查看别的草稿、上下文压缩后取回全文、用户明确要求时。它照旧返回正文状态、最新全文与未解决批注。
+- **正文有变化**（`draft.agentSeen[sessionId]` 不等于 `contentRev`）：基准是本会话上次已读版本的正文快照（Host 内存）；用 `src/diff.js` 的 `sectionedDiff` 生成行级 diff，每处改动前有一行 `§ 小节标题`。改动段超过 400 行或 diff 文本超过 `MAX_DIFF_CHARS`（4000 字符）时只列出变化小节并提示调用 `discussion_read`，正文片段不进入注入；没有可对比的旧版本时只提示调用 `discussion_read` 读取全文。
+- **正文未变、未解决批注有变化**：注入正文未变的提示与当前全部未解决批注。
+- **只有标题变化**：发一条只提新标题的轻量注入，不带正文与批注。
+- 未解决批注每次都注入当前全部（不按变化过滤）；注入文本末尾带 `[discussion-plan:draft=<id> rev=<rev> state=<指纹>]` 标记，`state` 是正文版本、标题与未解决批注集合（`commentsDigest`）的指纹，占位 16 位十六进制。
+
+“已见”分两部分：正文版本 `agentSeen` 持久化在 `store.json` 中，与 `discussion_read` 共用；标题与未解决批注集合的指纹只记在 Host 内存里（`contextSeen`，每个工作区、草稿、会话一条，最多 64 条）。模型工具 `discussion_create`、`discussion_read`、`discussion_update`、`discussion_list_comments`、`discussion_resolve_comments` 成功后会把 `contextSeen` 推进到当前状态；用户从界面保存正文、添加或编辑批注、解决或重开批注不推进，于是下一步按上面的规则注入相应变化。模型自己刚创建或写入的内容不会紧接着再被注入。
+
+注入只读，不推进任何已见状态：只有运行时上下文快照写进会话历史（`session/event` 的 `user/message`，`source.kind === 'runtime-context'` 且 `form === 'snapshot'`）且其中标记的 `rev` 仍是当前 `contentRev` 时，服务才把该会话的 `agentSeen` 推进到 `rev`，并像 `discussion_read` 一样记录涉及列表与 diff 快照（`DiscussionService.acknowledge`）；标记里的 `state` 等于当前草稿状态指纹时，同时更新 `contextSeen`。被拒绝、取消或重试的组装不会推进；版本或状态过期、重复的回执不改动。只有标题或批注变化时 `agentSeen` 已是当前版本，回执只更新 `contextSeen`。
+
+`discussion_read` 是取完整正文的入口：注入不含全文，模型在注入提示、改动过大、改动缺失、查看别的草稿、上下文压缩后取回全文或用户明确要求时调用它。它照旧返回正文状态、最新全文与未解决批注。
 
 ## 内置技能
 
@@ -119,7 +128,7 @@ Live Preview 渲染时，被未解决文字批注命中的源码区间用 CodeMi
 
 - 规划期间不实施项目的任何部分，只有用户明确要求开始后才动手；规划可以停在讨论阶段。
 - 默认一次只问一个最有价值的问题；用户要求时可以一次列出全部待定问题。提问节奏由对话决定，不写入数据。
-- 新的讨论默认新建草稿，只有用户明确指出已有草稿的 id 或标题时才继续那一份。草稿的最新正文与未解决批注会随上下文注入直接到达，模型以注入的那份为当前底稿，结合聊天消息和用户手动改动推进讨论，不必每轮调用 `discussion_read`；只在注入缺失、要看别的草稿、上下文压缩后需要全文或工具返回【未写入】时才调用它，正文未变而上下文缺少全文时传 `full: true`。
+- 新的讨论默认新建草稿，只有用户明确指出已有草稿的 id 或标题时才继续那一份。正文有变化时，注入到达的是相对模型上次已读版本的行级 diff（标明所在小节）；未解决批注有变化时收到当前全部未解决批注；只改标题时收到轻量标题通知。模型以已读版本与注入的 diff 为底稿，结合聊天消息和用户手动改动推进讨论；需要完整正文时（改动过大、注入缺失、上下文压缩后、查看别的草稿或工具返回【未写入】）调用 `discussion_read`，正文未变而上下文缺少全文时传 `full: true`。
 - 用户明确选择之后才记为决定，之前只记为提议；决定变化时替换过时内容。用户通过聊天、批注或直接手动编辑正文表达意见；手动改动与聊天、批注一样作为正式输入保留，冲突时保留双方说法并向用户确认。
 - 常驻需求研究员：涉及代码、技术方案或外部事实查证的讨论，在首轮 `discussion_create` 的同时必须用 `subagent`（固定 `name: plan-researcher`）启动背景“需求研究员”；后续轮次出现新的待查证事实问题时，优先用 `send_message` 发给同一个研究员继续查（`send_message` 可唤醒待命中的代理），纯偏好或拍板轮次不硬派。启动调研时模型在回复开头输出 `🔎 正在调研：…（影响：…）`；工具不存在或多次启动失败时向用户说明原因并继续对话，不静默跳过或死循环重试。
 - 处理完一条批注后先把结果写进正文，再用 `discussion_resolve_comments` 标记并附简短说明；没处理完、仍有疑问或与聊天冲突的保持未解决。
@@ -395,7 +404,7 @@ npm test
 `npm test` 先执行 `node scripts/build-client.mjs` 用 esbuild 重新构建根目录 `client.js`，再以单进程模式运行 `node --test --test-isolation=none test/*.test.mjs`（避免受限 Windows 沙箱中测试子进程的 `spawn EPERM`）。客户端测试同时读取构建产物验证模块加载契约，并读取未压缩的 `src/client/app.js` 做源码结构断言。
 
 - [test/host.test.mjs](../test/host.test.mjs)：草稿与批注规则、文档级批注、批注编辑/解决/撤销、旧数据归一、自动打开事件、草稿解析、文件持久化、串行写入、工作区隔离与工具面；行级 diff、版本跟踪、手动保存幂等与 409 冲突、模型未读拒绝写入与重读后放行、`discussion_read` 合并批注与 `full: true`、不同会话已读状态隔离。
-- [test/context.test.mjs](../test/context.test.mjs)：注入文本的渲染与回执标记解析、回执只在版本仍是当前版本时推进已读、`agent/pre-step` 刷新缓存与 runtime-context 快照事件触发已读。
+- [test/context.test.mjs](../test/context.test.mjs)：分小节 diff 与变化小节清单；注入渲染的 diff、过大降级、批注、标题形态与状态指纹标记解析；未变不注入、用户改正文给 diff、模型写入后不重发、只改标题的轻量注入、批注变化全量注入、改动过大只列小节并提示 `discussion_read`；回执只在状态匹配时记已见、`agent/pre-step` 刷新缓存与 runtime-context 快照事件触发已读并停止重发。
 - [test/http.test.mjs](../test/http.test.mjs)：HTTP 路由、`POST /discussion/draft/update` 正常保存与 409 冲突、批注编辑/解决/撤销、文档级批注、同源校验与错误返回；可视化文件的相对路径校验与越界/大小/缺失处理。
 - [test/client.test.mjs](../test/client.test.mjs)：客户端模块 id 与打包契约、Markdown 解析、批注定位、`plainFromBlocks` 纯文本投影、浮层定位、相对时间（中英文）、草稿搜索筛选、角标合并、右侧标签注册与语言切换；`/plan:` 候选与回车识别、引用数据、拖拽数据、可视化路径与沙箱文档、字典键集合；`minimalChanges`、`mergeCommentRanges`、`stripMarkdownForAnchor` 与 `locateInDraft` 的源码优先和纯文本回退定位。
 - [test/markdown-utils.test.mjs](../test/markdown-utils.test.mjs)：纯 Node 单测，覆盖数学语法扩展对金额、代码内 `$`、转义 `\$` 的排除与行内/块级公式精确节点偏移、与 GFM 表格/Setext 标题/代码块共存、`codeLanguageForInfo` 语言白名单、`parseTableAligns` 对齐解析、`resolveImageSrc` 的工作区相对路径解析与越界/危险协议拦截。

@@ -1,6 +1,6 @@
 {
   "name": "dsh-discussion-and-plan",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "description": "按工作区共享的讨论草稿、文字与文档级批注、右侧讨论区与会话面板入口。",
   "license": "MIT",

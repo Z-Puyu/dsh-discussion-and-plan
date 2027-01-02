@@ -45,11 +45,11 @@ const TOOL_TEXT = {
       content: '初始 Markdown 正文；刚开始可以只写目标与范围，之后再补充。',
     },
     read: {
-      description: '读取草稿正文与当前未解决批注。系统已经把当前会话最近活跃草稿的最新正文和未解决批注直接注入上下文，通常不需要主动调用本工具；只在需要看别的草稿、取回完整正文（如上下文压缩后）或用户明确要求时调用。调用时同时读取草稿正文与当前未解决批注：正文自你上次读取或写入后未变化时不重复返回正文；若用户手动修改过正文，会返回变更 diff 和最新完整正文。',
+      description: '读取草稿正文与当前未解决批注。草稿有变化时，系统只把相对你上次已读版本的行级 diff（或变化小节清单）与当前全部未解决批注注入上下文，不注入全文；需要完整正文时调用本工具，例如注入提示调用 discussion_read、查看别的草稿、上下文压缩后取回全文或用户明确要求时。调用时同时读取草稿正文与当前未解决批注：正文自你上次读取或写入后未变化时不重复返回正文；若用户手动修改过正文，会返回变更 diff 和最新完整正文。',
       full: '可选。设为 true 时无论正文是否变化都返回当前完整正文（用于上下文缺少全文时对齐底稿）。',
     },
     update: {
-      description: '更新讨论草稿的标题或正文，并自动刷新/打开本次会话右侧的讨论区。content 会整体替换正文；请以上下文里注入的最新完整正文（或 discussion_read 的返回）为底稿修改并保留用户的手动编辑。若自你上次已读版本后用户手动改过正文，本次更新会被拒绝，需先取回最新全文再写。',
+      description: '更新讨论草稿的标题或正文，并自动刷新/打开本次会话右侧的讨论区。content 会整体替换正文；请以 discussion_read 返回的最新完整正文（或你上下文中已有的全文）为底稿修改并保留用户的手动编辑，注入里只有变化部分，不能当全文用。若自你上次已读版本后用户手动改过正文，本次更新会被拒绝，需先取回最新全文再写。',
       title: '新的草稿标题；省略表示标题不变。',
       content: '更新后的完整 Markdown 正文；省略表示正文不变。',
     },
@@ -70,11 +70,11 @@ const TOOL_TEXT = {
       content: 'Initial Markdown body; you can start with only the goal and scope, then expand it later.',
     },
     read: {
-      description: 'Read the draft body and current unresolved annotations. The system already injects the latest body and unresolved annotations of this session\'s most active draft into your context, so you normally do not need to call this tool; call it only to look at another draft, to restore the full body (for example after compaction), or when the user asks. When called, it reads the draft body and current unresolved annotations together: if the body has not changed since your last read or write, the body text is omitted; if the user edited it manually, a change diff and the latest full body are returned. Pass full: true to force the complete body when your context lacks it.',
+      description: 'Read the draft body and current unresolved annotations. When the draft changes, the system injects only a line-level diff against the revision you last read (or a list of changed sections) and all current unresolved annotations, never the full body. Call this tool when you need the full body: for example when an injection asks you to call discussion_read, to look at another draft, to restore the full text after compaction, or when the user asks. When called, it reads the draft body and current unresolved annotations together: if the body has not changed since your last read or write, the body text is omitted; if the user edited it manually, a change diff and the latest full body are returned. Pass full: true to force the complete body when your context lacks it.',
       full: 'Optional. When true, returns the complete current body regardless of changes (to restore the base text when your context lacks it).',
     },
     update: {
-      description: 'Update a discussion draft\'s title or body and automatically refresh or open the Discussion area in this session\'s right sidebar. content replaces the whole body; edit from the latest full body in your injected context (or from a discussion_read result) and preserve user edits. If the user edited the body since your last seen version, the write is rejected until you retrieve the latest full text and merge it.',
+      description: 'Update a discussion draft\'s title or body and automatically refresh or open the Discussion area in this session\'s right sidebar. content replaces the whole body; edit from the latest full body returned by discussion_read (or a full text you already have in context) and preserve user edits — injected context carries changes only, never the full body. If the user edited the body since your last seen version, the write is rejected until you retrieve the latest full text and merge it.',
       title: 'New draft title; omit to keep the title unchanged.',
       content: 'Complete updated Markdown body; omit to keep the body unchanged.',
     },
@@ -93,7 +93,7 @@ function when(ms) {
   return typeof ms === 'number' && ms > 0 ? new Date(ms).toISOString() : '未知'
 }
 
-function renderRead({ draft, comments, bodyChanged, fullRequested, diff }) {
+function renderRead({ draft, comments, bodyChanged, fullRequested, diff, fullBody }) {
   const lines = [
     `讨论草稿《${draft.title}》`,
     `id: ${draft.id}`,
@@ -107,6 +107,8 @@ function renderRead({ draft, comments, bodyChanged, fullRequested, diff }) {
     if (diff) lines.push('正文已被手动修改（或在你上次读取后更新），变更 diff 如下（仅帮助理解，权威底稿为下方全文）：', '```diff', diff, '```', '')
     else lines.push('（正文自你上次读取后已变化，变更较长未附 diff；以下是当前完整正文，请在此基础上修改，不要回退用户改动）')
     lines.push('最新完整正文：', '', draft.content.trim() === '' ? '（正文为空）' : draft.content)
+  } else if (fullBody) {
+    lines.push('你此前只收到过正文变化摘要，还没有当前版本的完整正文；以下是当前完整正文：', '', draft.content.trim() === '' ? '（正文为空）' : draft.content)
   } else {
     lines.push('正文未变化，仍为你上次读取或写入的版本，此处不再重复全文。')
   }

@@ -2,6 +2,13 @@
 
 本文件记录“讨论区”插件的版本变更，新版本写在最前。英文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 2027-01-02 · v1.5.0 草稿注入改为只推变化与未解决批注
+
+- **只注入变化**：`contextText` 按会话的已见状态决定是否注入，未变时返回空串，其他动态上下文（如沙箱策略）变化时不再连带重发草稿；模型通过 `discussion_create`、`discussion_read`、`discussion_update`、`discussion_list_comments`、`discussion_resolve_comments` 写入或读过后，也不会紧接着重发刚写的内容。标题与未解决批注集合的已见指纹（`contextSeen`）按工作区、草稿、会话记在 Host 内存，最多 64 条。
+- **正文变化给带小节的行级 diff**：新增 `sectionedDiff` 与 `changedSections`（`src/diff.js`），每处改动前标一行 `§ 小节标题`；正文改动超过 400 行或 diff 超过 `MAX_DIFF_CHARS`（4000 字符）时只列出变化小节并提示调用 `discussion_read`，没有可对比的旧版本时只提示读取全文。未解决批注每次都注入当前全部；只改标题时发一条只提新标题的轻量注入。注入标记改为 `[discussion-plan:draft=<id> rev=<rev> state=<指纹>]`，回执只在状态指纹仍匹配时记为已见。
+- **全文按需读取**：模型只有 diff、还没拿到当前版本全文时，`discussion_read` 直接返回完整正文；其余按变化读取的行为与 `discussion_update` 的防覆盖保护不变。
+- **测试、文档与版本**：`test/context.test.mjs` 覆盖分小节 diff、四种注入形态、未变不注入、模型写入后不重发、批注与标题变化触发、改动过大降级与全文补取；同步中英文 README、DETAIL、内置技能说明与更新日志，版本升至 `1.5.0`。
+
 ## 2027-01-01 · v1.4.0 把最新草稿正文与未解决批注注入模型上下文
 
 - **动态上下文注入**：新增 `src/context.js`，在 `systemPrompt.context()` 上注册 `discussion-plan:draft`（`order: 230`、`required: true`、`interpolate: false`）。`agent/pre-step` 里按会话异步读取工作区草稿，同步的 `text` 回调只读按会话缓存。文本包含当前会话最近活跃草稿（`sessionDrafts[sessionId][0]`，回退到工作区唯一的草稿）的标题、id、`contentRev`、完整正文和未解决批注，末尾带 `[discussion-plan:draft=<id> rev=<rev>]` 标记；没有可用草稿时为空串。正文或批注一变就生成新文本，内容不变不会重发，不设长度上限。
