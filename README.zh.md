@@ -37,7 +37,7 @@
   dsh plugin --profile <profile> add dsh-discussion-and-plan
   ```
 
-  把 `<profile>` 换成由命令行管理的 profile，例如 `web`。`desktop` 由桌面端插件管理器管理，不能用于 `dsh plugin --profile`。当前正式版为 `1.5.0`；要固定到这个版本，写成 `dsh-discussion-and-plan@1.5.0`。
+  把 `<profile>` 换成由命令行管理的 profile，例如 `web`。`desktop` 由桌面端插件管理器管理，不能用于 `dsh plugin --profile`。当前正式版为 `1.7.0`；要固定到这个版本，写成 `dsh-discussion-and-plan@1.7.0`。
 - **从 GitHub 安装：** 在 DSH 插件管理器的添加插件对话框中输入仓库地址 `https://github.com/Z-Puyu/dsh-discussion-and-plan` 并安装。也可以用命令行：
 
   ```sh

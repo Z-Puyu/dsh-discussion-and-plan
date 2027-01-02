@@ -2,6 +2,12 @@
 
 Release history of the Discussion area plugin, newest first. The Simplified Chinese version is [CHANGELOG.zh.md](CHANGELOG.zh.md).
 
+## 2027-01-02 · v1.7.0 incremental edits stop long-draft updates from rewriting the whole body
+
+- **Incremental edits.** `discussion_update` gains an optional `edits` parameter, a list of `{ old, new }` replacements. The model outputs only the changed passages instead of regenerating the whole body, which is the main cost of updating a long draft — model generation time for the full `content` argument, not the plugin's own execution. Each `old` must occur exactly once in the body at that point, entries apply in order, and an empty `new` deletes; a missing (`EDIT_NOT_FOUND`) or non-unique (`EDIT_NOT_UNIQUE`) `old` rejects the whole update without writing. `edits` is mutually exclusive with `content`, whole-body replacement stays available, and the unread-overwrite check applies to `edits` too. The tool description, bundled skill write-back guidance, and the injection's write-back hint are updated together.
+- **Small optimisations.** Right-sidebar polling no longer replaces the state object or re-renders when the returned `seq` is unchanged and there is no pending error; `contextText` reads the draft through a read-only cache validated by file mtime and size that is invalidated on every write, so each step no longer re-reads and re-parses the whole `store.json`.
+- **Tests, docs, and version.** `test/host.test.mjs` adds domain and tool-level tests for incremental edits (ordered application, deletion, no change, missing/non-unique rejection without writing, mutual exclusion, unread rejection), and `test/client.test.mjs` covers the same-`seq` skip rule; Chinese and English DETAIL and the changelog are synchronised, and the version rises to `1.7.0`.
+
 ## 2027-01-02 · v1.6.1 fix mouse clicks landing on the next line below block widgets
 
 - **Block widget spacing uses padding.** The vertical `margin` on `.dsp-cm-table-widget`, `.dsp-cm-code-widget`, `.dsp-cm-visual-widget`, and `.dsp-cm-math-block` becomes equivalent `padding`. CodeMirror measures a block by its element rectangle and does not count margins in its height tree, so each block shifted the DOM 24–30px below the tree; when scrolled into the middle of a draft, a click or drag landed on the next line. In the reported case, two tables above the list accumulated 48px, so clicking list item 1 landed on item 2.

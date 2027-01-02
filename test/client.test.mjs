@@ -37,7 +37,7 @@ const {
   draftReference, draftReferenceText, beginDraftDrag, readDraftDrag,
   isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
   visualPathFromFence, visualizePathOfBlock, buildVisualDocument, sameWorkspacePath, VISUAL_CSP,
-  MESSAGES, messageText,
+  MESSAGES, messageText, shouldSkipState,
   minimalChanges, mergeCommentRanges, stripMarkdownForAnchor, locateInDraft,
 } = plugin.__internal
 
@@ -678,4 +678,11 @@ test('locateInDraft 与 stripMarkdownForAnchor：源码优先，旧纯文本引�
   assert.ok(legacy && content.slice(legacy.start, legacy.end).replace(/\*\*/g, '') === '这是 粗体 混合')
   assert.equal(locateInDraft(content, { anchor: 'document', quote: '粗体' }, locateQuote), null)
   assert.equal(locateInDraft(content, { quote: '不存在的内容' }, locateQuote), null)
+})
+
+test('轮询状态序号没变且没有错误时跳过替换', () => {
+  assert.equal(shouldSkipState({ state: { seq: 5 }, error: null }, { seq: 5 }), true)
+  assert.equal(shouldSkipState({ state: { seq: 5 }, error: new Error('轮询失败') }, { seq: 5 }), false)
+  assert.equal(shouldSkipState({ state: { seq: 5 }, error: null }, { seq: 6 }), false)
+  assert.equal(shouldSkipState({ state: null, error: null }, { seq: 0 }), false)
 })

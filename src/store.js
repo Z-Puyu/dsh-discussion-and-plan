@@ -3,7 +3,7 @@
  * 领域函数直接修改传入的 state；文件读写由 readState / mutateState 负责。
  */
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 export const STORE_RELATIVE = join('.dsh', 'discussion', 'store.json')
@@ -107,6 +107,29 @@ export async function readState(workspacePath) {
   return normalizeState(raw)
 }
 
+const readCache = new Map()
+
+/**
+ * 只读路径用的读盘缓存：文件 mtime 与大小不变时复用上一次的状态，避免每个 step 反复解析整份 store。
+ * 返回值是共享对象，调用方不得修改；写入路径仍走 readState。
+ */
+export async function readStateCached(workspacePath) {
+  const file = storeFile(workspacePath)
+  let info
+  try {
+    info = await stat(file)
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return emptyState()
+    throw error
+  }
+  const key = `${info.mtimeMs}:${info.size}`
+  const hit = readCache.get(file)
+  if (hit !== undefined && hit.key === key) return hit.state
+  const state = await readState(workspacePath)
+  readCache.set(file, { key, state })
+  return state
+}
+
 export async function saveState(workspacePath, state) {
   const file = storeFile(workspacePath)
   const text = JSON.stringify(state, null, 2)
@@ -128,6 +151,7 @@ export async function saveState(workspacePath, state) {
       }
     }
   } finally {
+    readCache.delete(file)
     await rm(tmp, { force: true }).catch(() => {})
   }
 }
@@ -172,6 +196,31 @@ function newId(prefix, exists) {
     if (!exists(id)) return id
   }
   throw new DiscussionError('ID_EXHAUSTED', '无法生成新的唯一标识，请重试。')
+}
+
+function editPreview(text) {
+  return JSON.stringify(text.length > 60 ? `${text.slice(0, 60)}…` : text)
+}
+
+/** 把一组「旧文→新文」依次作用在正文上；每条旧文必须在当时正文中恰好出现一次，否则整体报错。 */
+function applyEdits(content, edits) {
+  if (!Array.isArray(edits) || edits.length === 0) throw new DiscussionError('INVALID_INPUT', 'edits 必须是非空数组。')
+  let text = content
+  edits.forEach((edit, index) => {
+    if (edit === null || typeof edit !== 'object' || typeof edit.old !== 'string' || typeof edit.new !== 'string') {
+      throw new DiscussionError('INVALID_INPUT', `第 ${index + 1} 条 edits 必须同时给出字符串 old 与 new。`)
+    }
+    if (edit.old === '') throw new DiscussionError('INVALID_INPUT', `第 ${index + 1} 条 edits 的 old 不能为空。`)
+    const at = text.indexOf(edit.old)
+    if (at === -1) {
+      throw new DiscussionError('EDIT_NOT_FOUND', `第 ${index + 1} 条 edits 的 old 在正文中找不到：${editPreview(edit.old)}。本次未写入，请先 discussion_read 核对最新正文。`)
+    }
+    if (text.indexOf(edit.old, at + 1) !== -1) {
+      throw new DiscussionError('EDIT_NOT_UNIQUE', `第 ${index + 1} 条 edits 的 old 在正文中出现不止一次：${editPreview(edit.old)}。本次未写入，请带上更多上下文使其唯一。`)
+    }
+    text = text.slice(0, at) + edit.new + text.slice(at + edit.old.length)
+  })
+  return text
 }
 
 function candidates(drafts) {
@@ -239,14 +288,16 @@ export function markAgentSeen(draft, sessionId) {
   if (typeof sessionId === 'string' && sessionId !== '') draft.agentSeen[sessionId] = draft.contentRev
 }
 
-export function updateDraft(state, { ref, sessionId, title, content, by = 'agent', expectedRev, force = false }) {
+export function updateDraft(state, { ref, sessionId, title, content, edits, by = 'agent', expectedRev, force = false }) {
   const draft = resolveDraft(state, ref, sessionId)
   const hasTitle = typeof title === 'string'
   const hasContent = typeof content === 'string'
-  if (!hasTitle && !hasContent) throw new DiscussionError('INVALID_INPUT', 'title 和 content 至少要提供一个。')
+  const hasEdits = edits !== undefined
+  if (!hasTitle && !hasContent && !hasEdits) throw new DiscussionError('INVALID_INPUT', 'title、content 和 edits 至少要提供一个。')
+  if (hasContent && hasEdits) throw new DiscussionError('INVALID_INPUT', 'content 与 edits 不能同时提供。')
   const nextTitle = hasTitle ? cleanTitle(title) : draft.title
-  const nextContent = hasContent ? cleanContent(content) : draft.content
-  const contentChanged = hasContent && nextContent !== draft.content
+  const nextContent = hasEdits ? cleanContent(applyEdits(draft.content, edits)) : hasContent ? cleanContent(content) : draft.content
+  const contentChanged = (hasContent || hasEdits) && nextContent !== draft.content
   // 用户手动保存无实际改动时幂等返回最新草稿，让前端对齐版本而不报冲突。
   if (by === 'user' && !contentChanged && !hasTitle) return { draft, changed: false }
   if (by === 'user' && typeof expectedRev === 'number' && draft.contentRev !== expectedRev && !force) {

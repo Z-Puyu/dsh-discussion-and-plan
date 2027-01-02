@@ -1,7 +1,7 @@
 /**
  * 讨论区业务入口：工具与浏览器路由共用，不各自实现规则。
  */
-import { DiscussionError, ackAutoOpen, addComment, clientState, createDraft, editComment, markAgentSeen, mutateState, readState, reopenComment, resolveComment, resolveComments, resolveDraft, touchDraft, updateDraft } from './store.js'
+import { DiscussionError, ackAutoOpen, addComment, clientState, createDraft, editComment, markAgentSeen, mutateState, readState, readStateCached, reopenComment, resolveComment, resolveComments, resolveDraft, touchDraft, updateDraft } from './store.js'
 import { MAX_DIFF_CHARS, commentsDigest, renderDraftChange, stateKeyOf } from './context.js'
 import { changedSections, sectionedDiff, unifiedDiff } from './diff.js'
 import { resolveWorkspace } from './workspace.js'
@@ -103,7 +103,7 @@ export class DiscussionService {
    */
   async contextText(input, language = 'zh') {
     const { workspace, sessionId } = await this.locate(input)
-    const state = await readState(workspace.path)
+    const state = await readStateCached(workspace.path)
     let draft
     try {
       draft = resolveDraft(state, undefined, sessionId)
@@ -166,11 +166,11 @@ export class DiscussionService {
     return draft
   }
 
-  async update(input, { ref, title, content } = {}) {
+  async update(input, { ref, title, content, edits } = {}) {
     const { workspace, sessionId } = await this.locate(input)
     const result = await mutateState(workspace.path, state => {
       const draft = resolveDraft(state, ref, sessionId)
-      if (typeof content === 'string' && (draft.agentSeen[sessionId] ?? -1) !== draft.contentRev) {
+      if ((typeof content === 'string' || edits !== undefined) && (draft.agentSeen[sessionId] ?? -1) !== draft.contentRev) {
         throw new DiscussionError('DRAFT_UNREAD_CHANGES', '草稿正文在你上次读取后被手动修改过。请先调用 discussion_read 获取最新完整正文，保留用户改动后再更新。')
       }
       return updateDraft(state, {
@@ -178,13 +178,14 @@ export class DiscussionService {
         sessionId,
         ...(typeof title === 'string' ? { title } : {}),
         ...(typeof content === 'string' ? { content } : {}),
+        ...(edits !== undefined ? { edits } : {}),
       })
     })
     if (result.changed) {
       this.rememberSnapshot(snapshotKey(workspace.path, result.draft.id, sessionId), result.draft.contentRev, result.draft.content)
       this.rememberContextSeen(workspace.path, result.draft, sessionId)
     }
-    if (typeof content === 'string') this.rememberFullText(workspace.path, result.draft, sessionId)
+    if (typeof content === 'string' || edits !== undefined) this.rememberFullText(workspace.path, result.draft, sessionId)
     return result
   }
 

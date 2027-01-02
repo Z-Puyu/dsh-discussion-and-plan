@@ -49,9 +49,10 @@ const TOOL_TEXT = {
       full: '可选。设为 true 时无论正文是否变化都返回当前完整正文（用于上下文缺少全文时对齐底稿）。',
     },
     update: {
-      description: '更新讨论草稿的标题或正文，并自动刷新/打开本次会话右侧的讨论区。content 会整体替换正文；请以 discussion_read 返回的最新完整正文（或你上下文中已有的全文）为底稿修改并保留用户的手动编辑，注入里只有变化部分，不能当全文用。若自你上次已读版本后用户手动改过正文，本次更新会被拒绝，需先取回最新全文再写。',
+      description: '更新讨论草稿的标题或正文，并自动刷新/打开本次会话右侧的讨论区。改局部用 edits：每条给出要替换的 old 原文和改后的 new，只输出改动片段，不必重写整篇；大范围重写才用 content 整篇替换。请以 discussion_read 返回的最新完整正文（或你上下文中已有的全文）为底稿，并保留用户的手动编辑，注入里只有变化部分，不能当全文用。若自你上次已读版本后用户手动改过正文，本次更新会被拒绝，需先取回最新全文再写。',
       title: '新的草稿标题；省略表示标题不变。',
-      content: '更新后的完整 Markdown 正文；省略表示正文不变。',
+      content: '更新后的完整 Markdown 正文；省略表示正文不变。与 edits 互斥。',
+      edits: '局部替换列表，每项是 { old, new } 两个字符串。old 必须在当前正文里恰好出现一次，new 是替换后的文字（空串表示删除）；按顺序应用。找不到或不唯一时整次更新不写入。与 content 互斥。',
     },
     listComments: {
       description: '列出一份讨论草稿中尚未解决的批注（id、选中的原文、批注内容）。注入的上下文与 discussion_read 已经给出未解决批注；本工具用于单独查看某份草稿的批注。已解决的批注不会返回。批注可能引用一段原文，也可能是文档级批注（anchor 为 document），后者请当作对整份草稿的意见处理。',
@@ -74,9 +75,10 @@ const TOOL_TEXT = {
       full: 'Optional. When true, returns the complete current body regardless of changes (to restore the base text when your context lacks it).',
     },
     update: {
-      description: 'Update a discussion draft\'s title or body and automatically refresh or open the Discussion area in this session\'s right sidebar. content replaces the whole body; edit from the latest full body returned by discussion_read (or a full text you already have in context) and preserve user edits — injected context carries changes only, never the full body. If the user edited the body since your last seen version, the write is rejected until you retrieve the latest full text and merge it.',
+      description: 'Update a discussion draft\'s title or body and automatically refresh or open the Discussion area in this session\'s right sidebar. For local changes use edits: each entry gives the old text to replace and the new text, so you only output the changed passage instead of rewriting the whole body; use content to replace the entire body for large rewrites. Edit from the latest full body returned by discussion_read (or a full text you already have in context) and preserve user edits — injected context carries changes only, never the full body. If the user edited the body since your last seen version, the write is rejected until you retrieve the latest full text and merge it.',
       title: 'New draft title; omit to keep the title unchanged.',
-      content: 'Complete updated Markdown body; omit to keep the body unchanged.',
+      content: 'Complete updated Markdown body; omit to keep the body unchanged. Mutually exclusive with edits.',
+      edits: 'List of local replacements, each { old, new } with two strings. old must occur exactly once in the current body; new is the replacement text (an empty string deletes). Applied in order. If any old is missing or not unique, nothing is written. Mutually exclusive with content.',
     },
     listComments: {
       description: 'List the unresolved annotations on a discussion draft (id, quoted text, annotation body). The injected context and discussion_read already carry unresolved annotations; use this tool to look at annotations of a specific draft on their own. Resolved annotations are not returned. An annotation may quote a passage or be document-level (anchor is document); treat the latter as feedback on the whole draft.',
@@ -166,11 +168,24 @@ export function buildTools(service, language = 'zh') {
         ref: { type: 'string', description: copy.ref },
         title: { type: 'string', description: copy.update.title },
         content: { type: 'string', description: copy.update.content },
+        edits: {
+          type: 'array',
+          description: copy.update.edits,
+          items: {
+            type: 'object',
+            properties: {
+              old: { type: 'string' },
+              new: { type: 'string' },
+            },
+            required: ['old', 'new'],
+            additionalProperties: false,
+          },
+        },
       },
       async (args, exec) => {
         let result
         try {
-          result = await service.update({ agent: exec?.agent, signal: exec?.signal }, { ref: args.ref, title: args.title, content: args.content })
+          result = await service.update({ agent: exec?.agent, signal: exec?.signal }, { ref: args.ref, title: args.title, content: args.content, edits: args.edits })
         } catch (error) {
           if (error?.code === 'DRAFT_UNREAD_CHANGES') {
             return `【未写入】${error.message}（用 discussion_read 拿到最新完整正文并合并你的改动后，再重新调用 discussion_update。）`

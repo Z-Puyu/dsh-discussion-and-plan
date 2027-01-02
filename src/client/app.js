@@ -857,6 +857,11 @@ function sameBadges(a, b) {
   return true
 }
 
+/** 轮询拿到的状态序号没变且当前无错误时，跳过对象替换与重渲染。 */
+function shouldSkipState(target, data) {
+  return target.state !== null && data.seq === target.state.seq && target.error === null
+}
+
 /* ------------------------------------------------------------------- http */
 
 async function request(path, body) {
@@ -992,6 +997,7 @@ function createHub(ctx) {
     if (target === null || target !== entry || mounted !== target.sessionId) return
     // 轮询 GET 可能比后发出的 POST 更晚返回；旧快照不能把状态回退。
     if (target.state !== null && data.seq < target.state.seq) return
+    if (shouldSkipState(target, data)) return
     target.state = data
     target.error = null
     let blocked = target.blockedOpen
@@ -1682,7 +1688,7 @@ export const plugin = {
     draftReference, draftReferenceText, beginDraftDrag, readDraftDrag,
     isPlanQuery, planCandidatesFrom, planCandidate, resolvePlanEnter,
     visualPathFromFence, visualizePathOfBlock, buildVisualDocument, readVisualTheme, sameWorkspacePath, VISUAL_CSP,
-    MESSAGES, messageText,
+    MESSAGES, messageText, shouldSkipState,
     minimalChanges, mergeCommentRanges, stripMarkdownForAnchor, locateInDraft,
   },
   apply(ctx) {

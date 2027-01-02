@@ -509,3 +509,76 @@ test('手动编辑与增量读取：版本跟踪、乐观锁拒绝未读写入�
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('updateDraft 增量编辑：旧文→新文、多条顺序应用、删除与无变化', () => {
+  const state = emptyState()
+  const draft = createDraft(state, { title: '增量编辑', content: '第一段\n第二段\n第三段', sessionId: S1 })
+  const rev = draft.contentRev
+  const result = updateDraft(state, { ref: draft.id, sessionId: S1, edits: [{ old: '第二段', new: '第二段改' }, { old: '第三段', new: '' }] })
+  assert.equal(result.changed, true)
+  assert.equal(draft.content, '第一段\n第二段改\n')
+  assert.equal(draft.contentRev, rev + 1)
+  const same = updateDraft(state, { ref: draft.id, sessionId: S1, edits: [{ old: '第一段', new: '第一段' }] })
+  assert.equal(same.changed, false)
+  assert.equal(draft.contentRev, rev + 1)
+  // 后一条 edits 作用在前一条的结果上。
+  updateDraft(state, { ref: draft.id, sessionId: S1, edits: [{ old: '第二段改', new: 'X' }, { old: 'X', new: 'Y' }] })
+  assert.equal(draft.content, '第一段\nY\n')
+})
+
+test('updateDraft 增量编辑失败：找不到、不唯一、空 old、与 content 互斥都整次报错且正文不变', () => {
+  const state = emptyState()
+  const draft = createDraft(state, { title: '失败场景', content: '甲\n乙\n甲', sessionId: S1 })
+  const rev = draft.contentRev
+  const seq = state.seq
+  assert.throws(() => updateDraft(state, { ref: draft.id, sessionId: S1, edits: [{ old: '丙', new: '丁' }] }), error => error.code === 'EDIT_NOT_FOUND')
+  assert.throws(() => updateDraft(state, { ref: draft.id, sessionId: S1, edits: [{ old: '甲', new: '丁' }] }), error => error.code === 'EDIT_NOT_UNIQUE')
+  // 第一条能匹配、第二条失败：整次不写入。
+  assert.throws(() => updateDraft(state, { ref: draft.id, sessionId: S1, edits: [{ old: '乙', new: '戊' }, { old: '丙', new: '己' }] }), error => error.code === 'EDIT_NOT_FOUND')
+  assert.throws(() => updateDraft(state, { ref: draft.id, sessionId: S1, edits: [] }), error => error.code === 'INVALID_INPUT')
+  assert.throws(() => updateDraft(state, { ref: draft.id, sessionId: S1, edits: [{ old: '', new: 'x' }] }), error => error.code === 'INVALID_INPUT')
+  assert.throws(() => updateDraft(state, { ref: draft.id, sessionId: S1, edits: [{ old: '乙', new: 'x' }], content: '整篇' }), error => error.code === 'INVALID_INPUT')
+  assert.equal(draft.content, '甲\n乙\n甲')
+  assert.equal(draft.contentRev, rev)
+  assert.equal(state.seq, seq)
+})
+
+test('服务：discussion_update 接受 edits 局部替换；未读被拒；找不到不写入', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsp-edits-'))
+  try {
+    const ws = join(root, 'ws')
+    await mkdir(ws, { recursive: true })
+    const service = new DiscussionService(fakeContext([{ id: 'w', path: ws, title: '工作区', sessionIds: [S1, S2] }]))
+    const tools = buildTools(service)
+    const execFor = sid => ({ agent: { session: { id: sid, header: { cwd: ws } } } })
+    const original = '## 范围\n- 目标\n\n## 待定\n- 问题'
+    await tools[0].execute({ title: '增量', content: original }, execFor(S1))
+    const id = (await service.state({ sessionId: S1 })).drafts[0].id
+
+    const result = await tools[2].execute({ ref: id, edits: [{ old: '- 问题', new: '- 已定的问题' }] }, execFor(S1))
+    assert.match(result, /已更新讨论草稿/)
+    const after = (await service.state({ sessionId: S1 })).drafts[0]
+    assert.equal(after.content, '## 范围\n- 目标\n\n## 待定\n- 已定的问题')
+    assert.equal(after.contentRev, 2)
+
+    // 另一个会话没读过正文：edits 也被拒绝，且没有落盘任何改动。
+    const rejected = await tools[2].execute({ ref: id, edits: [{ old: '- 目标', new: '- 新目标' }] }, execFor(S2))
+    assert.match(rejected, /【未写入】/)
+    assert.equal((await service.state({ sessionId: S1 })).drafts[0].content, '## 范围\n- 目标\n\n## 待定\n- 已定的问题')
+
+    await tools[1].execute({ ref: id }, execFor(S2))
+    await assert.rejects(
+      () => tools[2].execute({ ref: id, edits: [{ old: '不存在的文字', new: 'x' }] }, execFor(S2)),
+      error => error.code === 'EDIT_NOT_FOUND',
+    )
+    const unchanged = (await service.state({ sessionId: S1 })).drafts[0]
+    assert.equal(unchanged.contentRev, 2)
+    assert.equal(unchanged.content, '## 范围\n- 目标\n\n## 待定\n- 已定的问题')
+
+    const ok = await tools[2].execute({ ref: id, edits: [{ old: '- 目标', new: '- 新目标' }] }, execFor(S2))
+    assert.match(ok, /已更新讨论草稿/)
+    assert.equal((await service.state({ sessionId: S1 })).drafts[0].content, '## 范围\n- 新目标\n\n## 待定\n- 已定的问题')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

@@ -37,7 +37,7 @@ The plugin targets DSH `^0.4.0-rc.1` (the DSH 0.4 series) and needs the Web clie
   dsh plugin --profile <profile> add dsh-discussion-and-plan
   ```
 
-  Replace `<profile>` with a profile managed from the command line, such as `web`. The `desktop` profile is managed by the desktop app's plugin manager and cannot be used with `dsh plugin --profile`. The current release is `1.5.0`; to pin it, write `dsh-discussion-and-plan@1.5.0`.
+  Replace `<profile>` with a profile managed from the command line, such as `web`. The `desktop` profile is managed by the desktop app's plugin manager and cannot be used with `dsh plugin --profile`. The current release is `1.7.0`; to pin it, write `dsh-discussion-and-plan@1.7.0`.
 - **Install from GitHub:** in the add-plugin dialog of the DSH plugin manager (**Plugins → Add plugin**), enter the repository address `https://github.com/Z-Puyu/dsh-discussion-and-plan` and install it. You can also use the command line:
 
   ```sh
